@@ -60,6 +60,8 @@ E_MONEY = '<tg-emoji emoji-id="5897958754267174109">💰</tg-emoji>'
 E_LIKE = '<tg-emoji emoji-id="6041720006973067267">👍</tg-emoji>'
 # 10. Карандаш (Связаться/Написать)
 E_EDIT = '<tg-emoji emoji-id="5879841310902324730">✏️</tg-emoji>'
+# 11. Запрет/Бан/Отказ
+E_BAN = '<tg-emoji emoji-id="5872829476143894491">🚫</tg-emoji>'
 # ===============================================
 
 # Список подарков
@@ -211,7 +213,7 @@ async def show_bans_list(message_or_callback):
             await message_or_callback.message.edit_text(txt)
         return
 
-    text = "🚫 <b>Список забаненных пользователей:</b>\n\n"
+    text = f"{E_BAN} <b>Список забаненных пользователей:</b>\n\n"
     kb_buttons = []
     for b in banned:
         uid = b['user_id']
@@ -619,9 +621,9 @@ async def process_recipient(message: types.Message, state: FSMContext):
 
     admin_kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="✅ Принять", callback_data=f"accept_{deal_id}", icon_custom_emoji_id="5319248624511631572"),
-         InlineKeyboardButton(text="❌ Отказаться", callback_data=f"decline_{deal_id}", icon_custom_emoji_id="5985346521103604145")],
+         InlineKeyboardButton(text="Отказаться", callback_data=f"decline_{deal_id}", icon_custom_emoji_id="5872829476143894491")],
         [InlineKeyboardButton(text="Связаться с покупателем", callback_data=f"contact_{message.from_user.id}", icon_custom_emoji_id="5879841310902324730"),
-         InlineKeyboardButton(text="🚫 Забанить", callback_data=f"ban_{message.from_user.id}")],
+         InlineKeyboardButton(text="Забанить", callback_data=f"ban_{message.from_user.id}", icon_custom_emoji_id="5872829476143894491")],
         [InlineKeyboardButton(text="❌ Отменить сделку", callback_data=f"admin_cancel_{deal_id}", icon_custom_emoji_id="5985346521103604145")]
     ])
     
@@ -734,7 +736,7 @@ async def admin_decline(callback: types.CallbackQuery):
 
     update_deal_status(deal_id, 'declined')
     await bot.send_message(deal['buyer_id'], f"{E_CROSS} Сделка #{deal_id} отклонена. Попробуй позже.", parse_mode="HTML")
-    await callback.message.edit_text(callback.message.html_text + f"\n\n{E_CROSS} Ты отклонил сделку.", parse_mode="HTML")
+    await callback.message.edit_text(callback.message.html_text + f"\n\n{E_BAN} Ты отклонил сделку.", parse_mode="HTML")
     await callback.answer()
 
 @dp.callback_query(F.data.startswith("paid_"))
@@ -1011,7 +1013,7 @@ async def process_report(message: types.Message, state: FSMContext):
     user_info = f"@{message.from_user.username}" if message.from_user.username else f"ID: {message.from_user.id}"
     admin_kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="Связаться", callback_data=f"contact_{message.from_user.id}", icon_custom_emoji_id="5879841310902324730")],
-        [InlineKeyboardButton(text="🚫 Забанить", callback_data=f"ban_{message.from_user.id}")]
+        [InlineKeyboardButton(text="Забанить", callback_data=f"ban_{message.from_user.id}", icon_custom_emoji_id="5872829476143894491")]
     ])
     
     try:
@@ -1042,9 +1044,9 @@ async def ban_user(callback: types.CallbackQuery):
     if callback.from_user.id != ADMIN_ID: return
     user_id = int(callback.data.split("_")[-1])
     cursor.execute("INSERT INTO banned_users (user_id) VALUES (%s) ON CONFLICT DO NOTHING", (user_id,))
-    await callback.message.edit_text(callback.message.html_text + "\n\n🚫 <b>Пользователь забанен.</b>", parse_mode="HTML")
+    await callback.message.edit_text(callback.message.html_text + f"\n\n{E_BAN} <b>Пользователь забанен.</b>", parse_mode="HTML")
     try:
-        await bot.send_message(user_id, "🚫 Вы были заблокированы администратором за нарушение правил.")
+        await bot.send_message(user_id, f"{E_BAN} Вы были заблокированы администратором за нарушение правил.", parse_mode="HTML")
     except: pass
     await callback.answer()
 
@@ -1070,7 +1072,7 @@ async def process_rating(callback: types.CallbackQuery):
     user_info = f"@{callback.from_user.username}" if callback.from_user.username else f"ID: {user_id}"
     admin_kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="🗑 Удалить оценку", callback_data=f"delrev_{review_id}")],
-        [InlineKeyboardButton(text="🚫 Забанить", callback_data=f"ban_{user_id}")]
+        [InlineKeyboardButton(text="Забанить", callback_data=f"ban_{user_id}", icon_custom_emoji_id="5872829476143894491")]
     ])
     try:
         await bot.send_message(ADMIN_ID, f"⭐ Новая оценка от {user_info}: {rating} звёзд!", reply_markup=admin_kb)
@@ -1096,7 +1098,7 @@ async def handle_text_review(message: types.Message):
         
         admin_kb = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="Связаться", callback_data=f"contact_{message.from_user.id}", icon_custom_emoji_id="5879841310902324730")],
-            [InlineKeyboardButton(text="🚫 Забанить", callback_data=f"ban_{message.from_user.id}")]
+            [InlineKeyboardButton(text="Забанить", callback_data=f"ban_{message.from_user.id}", icon_custom_emoji_id="5872829476143894491")]
         ])
         try:
             forwarded_msg = await bot.forward_message(chat_id=ADMIN_ID, from_chat_id=message.chat.id, message_id=message.message_id)
