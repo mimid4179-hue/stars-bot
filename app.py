@@ -52,7 +52,8 @@ E_LIKE = '<tg-emoji emoji-id="6041720006973067267">👍</tg-emoji>'
 E_EDIT = '<tg-emoji emoji-id="5879841310902324730">✏️</tg-emoji>'
 E_BAN = '<tg-emoji emoji-id="5872829476143894491">🚫</tg-emoji>'
 E_COIN = '<tg-emoji emoji-id="5904462880941545555">🪙</tg-emoji>'
-E_CAT = '<tg-emoji emoji-id="5426982145350456085">💞</tg-emoji>'
+E_CAT = '<tg-emoji emoji-id="5211202447233550636">🐱</tg-emoji>'
+E_ALFA = '<tg-emoji emoji-id="5469731002819581892">💳</tg-emoji>'
 # ===============================================
 
 # Список подарков
@@ -690,7 +691,8 @@ async def admin_accept(callback: types.CallbackQuery):
             parse_mode="HTML"
         )
     else:
-        reqs = f"📱 Номер: <code>{RUB_PHONE}</code>\n👤 Получатель: {RUB_NAME}\n🏦 Банк: {RUB_BANK}"
+        # ТУТ ИЗМЕНЕНО: Добавлен премиум-стикер Альфа-Банка (E_ALFA)
+        reqs = f"{E_ALFA} Банк: {RUB_BANK}\n📱 Номер: <code>{RUB_PHONE}</code>\n👤 Получатель: {RUB_NAME}"
         warning_text = (
             "\n\n⚠️ <b>Внимание!</b> Если вы отправили средства на реквизиты другого банка, "
             "товар выдан не будет, а средства не возвращаются. Сделка будет отменена."
@@ -771,7 +773,6 @@ async def process_receipt(message: types.Message, state: FSMContext):
 
     currency = deal.get('currency', 'UAH')
     
-    # ТУТ ИЗМЕНЕНО: Добавлен icon_custom_emoji_id="6048896442058150625" (E_PHOTO) для кнопки скриншота
     admin_buttons = [
         [InlineKeyboardButton(text="Звёзды выданы, завершить", callback_data=f"complete_{deal_id}", icon_custom_emoji_id="5319248624511631572")],
         [InlineKeyboardButton(text="Отправить скриншот покупателю", callback_data=f"sendscreen_{deal_id}", icon_custom_emoji_id="6048896442058150625")],
@@ -803,7 +804,6 @@ async def process_receipt(message: types.Message, state: FSMContext):
 
     price_display = int(deal['price_uah'])
 
-    # ТУТ ИЗМЕНЕНО: Заменен обычный значок 💰 на переменную {E_COIN}
     caption_text = (
         f"{E_COIN} Чек по сделке #{deal_id} ({currency})\n"
         f"Тип: {deal_type_text}{gift_text}{admin_instruction}\n"
@@ -858,273 +858,14 @@ async def admin_complete(callback: types.CallbackQuery):
 
     cursor.execute("UPDATE deals SET status = 'completed', awaiting_review = 1 WHERE id = %s", (deal_id,))
 
-    # ТУТ ИЗМЕНЕНО: Текст отзыва заменен на тот, что на последнем скрине, с добавлением {E_CAT}
+    # Текст отзыва с новым котиком и нормальным шрифтом
     await bot.send_message(
         deal['buyer_id'], 
         f"{E_CHECK} Сделка #{deal_id} завершена! Звёзды успешно отправлены на @{deal['recipient_username']}.\n\n"
-        f"БЛАГОДАРЮ ЗА ДОВЕРИЕ! {E_CAT}\n"
-        f"ОСТАВЬТЕ ПОЖАЛУЙСТА ОТЗЫВ С МОИМ {MY_USERNAME}\n\n"
-        f"ПРИМЕР: {MY_USERNAME} НЕ СКАМ",
+        f"<b>Благодарю за доверие!</b> {E_CAT}\n"
+        f"Оставьте, пожалуйста, отзыв с моим {MY_USERNAME}\n\n"
+        f"Пример: <code>{MY_USERNAME} не скам</code>",
         parse_mode="HTML"
     )
     await callback.message.edit_caption(callback.message.html_caption + f"\n\n{E_CHECK} Завершено.", parse_mode="HTML")
     await callback.answer()
-
-@dp.callback_query(F.data.startswith("buyer_cancel_"))
-async def buyer_cancel(callback: types.CallbackQuery, state: FSMContext):
-    deal_id = int(callback.data.split("_")[-1])
-    deal = get_deal(deal_id)
-    if deal and deal['status'] in ('pending', 'accepted', 'paid'):
-        update_deal_status(deal_id, 'cancelled')
-        try:
-            await callback.message.edit_text(
-                callback.message.html_text + f"\n\n{E_CROSS} Вы отменили сделку.", 
-                reply_markup=None, 
-                parse_mode="HTML"
-            )
-        except:
-            await callback.message.answer("Вы отменили сделку.")
-        await bot.send_message(ADMIN_ID, f"❌ <b>Покупатель отменил сделку #{deal_id}</b>", parse_mode="HTML")
-    else:
-        await callback.answer("Сделку нельзя отменить на этом этапе.", show_alert=True)
-    await callback.answer()
-
-@dp.callback_query(F.data.startswith("wrong_bank_cancel_"))
-async def wrong_bank_cancel(callback: types.CallbackQuery, state: FSMContext):
-    deal_id = int(callback.data.split("_")[-1])
-    deal = get_deal(deal_id)
-    
-    if deal and deal['status'] in ('pending', 'accepted', 'paid'):
-        update_deal_status(deal_id, 'cancelled')
-        
-        cancel_msg = (
-            callback.message.html_text + 
-            f"\n\n{E_CROSS} <b>Вы отменили сделку из-за выбора неверного банка.</b>\n"
-            "Помните: средства, отправленные на реквизиты другого банка, не возвращаются."
-        )
-        try:
-            await callback.message.edit_text(cancel_msg, reply_markup=None, parse_mode="HTML")
-        except:
-            await callback.message.answer("Вы отменили сделку из-за неверного банка. Средства не возвращаются.")
-            
-        await bot.send_message(
-            ADMIN_ID, 
-            f"⛔️ <b>Покупатель отменил сделку #{deal_id} (Ошибся банком)!</b>\n"
-            f"Пользователь: @{deal['buyer_username']}", 
-            parse_mode="HTML"
-        )
-    else:
-        await callback.answer("Сделку нельзя отменить на этом этапе.", show_alert=True)
-    await callback.answer()
-
-@dp.callback_query(F.data.startswith("admin_wrong_bank_cancel_"))
-async def admin_wrong_bank_cancel(callback: types.CallbackQuery, state: FSMContext):
-    if callback.from_user.id != ADMIN_ID: return
-    deal_id = int(callback.data.split("_")[-1])
-    deal = get_deal(deal_id)
-    
-    if deal and deal['status'] in ('pending', 'accepted', 'paid'):
-        update_deal_status(deal_id, 'cancelled')
-        try:
-            await callback.message.edit_text(
-                callback.message.html_text + f"\n\n{E_CROSS} Вы отменили сделку (Покупатель ошибся банком).",
-                parse_mode="HTML"
-            )
-        except:
-            await callback.message.answer("Вы отменили сделку (Покупатель ошибся банком).")
-            
-        try:
-            await bot.send_message(
-                deal['buyer_id'],
-                f"{E_CROSS} <b>Продавец отменил сделку.</b>\n"
-                "Причина: вы отправили средства на реквизиты другого банка.\n"
-                "⚠️ Помните: средства, отправленные не на тот банк, не возвращаются.",
-                parse_mode="HTML"
-            )
-        except: pass
-    else:
-        await callback.answer("Сделку нельзя отменить на этом этапе.", show_alert=True)
-    await callback.answer()
-
-@dp.callback_query(F.data.startswith("admin_cancel_"))
-async def admin_cancel(callback: types.CallbackQuery, state: FSMContext):
-    if callback.from_user.id != ADMIN_ID: return
-    deal_id = int(callback.data.split("_")[-1])
-    deal = get_deal(deal_id)
-    if deal and deal['status'] in ('pending', 'accepted', 'paid'):
-        update_deal_status(deal_id, 'cancelled')
-        try:
-            await callback.message.edit_text(
-                callback.message.html_text + f"\n\n{E_CROSS} Вы отменили сделку.",
-                parse_mode="HTML"
-            )
-        except:
-            await callback.message.answer("Вы отменили сделку.")
-        try:
-            await bot.send_message(deal['buyer_id'], f"{E_CROSS} <b>Продавец отменил сделку #{deal_id}.</b>\nЕсли вы уже оплатили, свяжитесь с продавцом для возврата средств.", parse_mode="HTML")
-        except: pass
-    else:
-        await callback.answer("Сделку нельзя отменить на этом этапе.", show_alert=True)
-    await callback.answer()
-
-@dp.callback_query(F.data == "contact_admin")
-async def contact_admin(callback: types.CallbackQuery, state: FSMContext):
-    await callback.message.answer(f"{E_EDIT} Напишите ваше сообщение для продавца. Оно будет доставлено лично в чат.", reply_markup=get_nav_kb("cancel_deal"), parse_mode="HTML")
-    await state.set_state(DealForm.chat_buyer)
-    await callback.answer()
-
-@dp.callback_query(F.data.startswith("contact_"))
-async def contact_buyer(callback: types.CallbackQuery, state: FSMContext):
-    if callback.from_user.id != ADMIN_ID: return
-    buyer_id = int(callback.data.split("_")[-1])
-    await state.update_data(target_id=buyer_id)
-    await callback.message.answer(f"{E_EDIT} Напишите сообщение для покупателя. Оно будет отправлено ему в чат.", parse_mode="HTML")
-    await state.set_state(DealForm.chat_admin)
-    await callback.answer()
-
-@dp.message(DealForm.chat_buyer)
-async def process_chat_buyer(message: types.Message, state: FSMContext):
-    user_info = f"@{message.from_user.username}" if message.from_user.username else f"ID: {message.from_user.id}"
-    try:
-        await bot.forward_message(chat_id=ADMIN_ID, from_chat_id=message.chat.id, message_id=message.message_id)
-        await bot.send_message(ADMIN_ID, f"{E_EDIT} Сообщение от клиента {user_info}", parse_mode="HTML")
-    except: pass
-    await message.answer("Сообщение отправлено продавцу.")
-    await state.clear()
-
-@dp.message(DealForm.chat_admin)
-async def process_chat_admin(message: types.Message, state: FSMContext):
-    data = await state.get_data()
-    target_id = data.get('target_id')
-    if target_id:
-        try:
-            await bot.send_message(target_id, f"{E_EDIT} <b>Сообщение от продавца:</b>\n\n{message.text}", parse_mode="HTML")
-            await message.answer("Сообщение отправлено покупателю.")
-        except:
-            await message.answer("Не удалось отправить сообщение (возможно, пользователь заблокировал бота).")
-    await state.clear()
-
-@dp.message(DealForm.waiting_report, F.text, ~F.text.startswith('/'))
-async def process_report(message: types.Message, state: FSMContext):
-    user_info = f"@{message.from_user.username}" if message.from_user.username else f"ID: {message.from_user.id}"
-    admin_kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="Связаться", callback_data=f"contact_{message.from_user.id}", icon_custom_emoji_id="5879841310902324730")],
-        [InlineKeyboardButton(text="Забанить", callback_data=f"ban_{message.from_user.id}", icon_custom_emoji_id="5872829476143894491")]
-    ])
-    
-    try:
-        forwarded_msg = await bot.forward_message(chat_id=ADMIN_ID, from_chat_id=message.chat.id, message_id=message.message_id)
-        await bot.send_message(
-            ADMIN_ID, 
-            f"🚨 <b>Новая жалоба!</b>\nОт: {user_info}", 
-            reply_to_message_id=forwarded_msg.message_id,
-            reply_markup=admin_kb, 
-            parse_mode="HTML"
-        )
-    except Exception as e:
-        print(f"Error sending report: {e}")
-
-    await message.answer("Спасибо за ваше обращение! Мы свяжемся с вами и решим вопрос в течение 1 часа.")
-    await state.clear()
-
-@dp.callback_query(F.data.startswith("delrev_"))
-async def delete_review(callback: types.CallbackQuery):
-    if callback.from_user.id != ADMIN_ID: return
-    review_id = int(callback.data.split("_")[-1])
-    cursor.execute("DELETE FROM reviews WHERE id = %s", (review_id,))
-    await callback.message.edit_text(callback.message.html_text + "\n\n🗑 <b>Оценка удалена.</b>", parse_mode="HTML")
-    await callback.answer()
-
-@dp.callback_query(F.data.startswith("ban_"))
-async def ban_user(callback: types.CallbackQuery):
-    if callback.from_user.id != ADMIN_ID: return
-    user_id = int(callback.data.split("_")[-1])
-    cursor.execute("INSERT INTO banned_users (user_id) VALUES (%s) ON CONFLICT DO NOTHING", (user_id,))
-    await callback.message.edit_text(callback.message.html_text + f"\n\n{E_BAN} <b>Пользователь забанен.</b>", parse_mode="HTML")
-    try:
-        await bot.send_message(user_id, f"{E_BAN} Вы были заблокированы администратором за нарушение правил.", parse_mode="HTML")
-    except: pass
-    await callback.answer()
-
-@dp.callback_query(F.data.startswith("rate_"))
-async def process_rating(callback: types.CallbackQuery):
-    rating = int(callback.data.split("_")[-1])
-    user_id = callback.from_user.id
-    
-    cursor.execute("SELECT * FROM reviews WHERE user_id = %s", (user_id,))
-    if cursor.fetchone():
-        await callback.answer("Вы уже оставляли оценку!", show_alert=True)
-        return
-
-    cursor.execute("INSERT INTO reviews (user_id, rating) VALUES (%s, %s) RETURNING id", (user_id, rating))
-    review_id = cursor.fetchone()['id']
-    
-    try:
-        await callback.message.edit_reply_markup(reply_markup=None)
-    except: pass
-
-    await callback.answer("Спасибо за ваш отзыв! ⭐", show_alert=True)
-    
-    user_info = f"@{callback.from_user.username}" if callback.from_user.username else f"ID: {user_id}"
-    admin_kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="Удалить оценку", callback_data=f"delrev_{review_id}")],
-        [InlineKeyboardButton(text="Забанить", callback_data=f"ban_{user_id}", icon_custom_emoji_id="5872829476143894491")]
-    ])
-    try:
-        await bot.send_message(ADMIN_ID, f"{E_STAR} Новая оценка от {user_info}: {rating} звёзд!", reply_markup=admin_kb, parse_mode="HTML")
-    except: pass
-
-@dp.callback_query(F.data == "show_reviews")
-async def show_reviews(callback: types.CallbackQuery):
-    await cmd_review(callback.message)
-    await callback.answer()
-
-# ==================== ЛОВИМ ВСЁ ОСТАЛЬНОЕ ====================
-
-@dp.message(F.text)
-async def handle_text_review(message: types.Message):
-    if message.text.startswith('/'): return
-    
-    cursor.execute("SELECT id FROM deals WHERE buyer_id = %s AND awaiting_review = 1 ORDER BY id DESC LIMIT 1", (message.from_user.id,))
-    deal = cursor.fetchone()
-    
-    if deal:
-        deal_id = deal['id']
-        user_info = f"@{message.from_user.username}" if message.from_user.username else f"ID: {message.from_user.id}"
-        
-        admin_kb = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="Связаться", callback_data=f"contact_{message.from_user.id}", icon_custom_emoji_id="5879841310902324730")],
-            [InlineKeyboardButton(text="Забанить", callback_data=f"ban_{message.from_user.id}", icon_custom_emoji_id="5872829476143894491")]
-        ])
-        try:
-            forwarded_msg = await bot.forward_message(chat_id=ADMIN_ID, from_chat_id=message.chat.id, message_id=message.message_id)
-            await bot.send_message(
-                ADMIN_ID, 
-                f"📝 <b>Отзыв к сделке #{deal_id}</b>\nОт: {user_info}", 
-                reply_to_message_id=forwarded_msg.message_id,
-                reply_markup=admin_kb,
-                parse_mode="HTML"
-            )
-        except Exception as e:
-            print(f"Error sending review: {e}")
-
-        cursor.execute("UPDATE deals SET awaiting_review = 0 WHERE id = %s", (deal_id,))
-        await message.answer("Спасибо за ваш отзыв! ❤️")
-        return
-
-async def handle(request):
-    return web.Response(text="Bot is running!")
-
-async def main():
-    app = web.Application()
-    app.router.add_get('/', handle)
-    runner = web.AppRunner(app)
-    await runner.setup()
-    site = web.TCPSite(runner, '0.0.0.0', int(os.environ.get("PORT", 8080)))
-    await site.start()
-    
-    print("Бот запущен...")
-    await dp.start_polling(bot)
-
-if __name__ == "__main__":
-    asyncio.run(main())
