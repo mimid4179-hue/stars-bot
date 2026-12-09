@@ -52,11 +52,18 @@ E_LIKE = '<tg-emoji emoji-id="6041720006973067267">👍</tg-emoji>'
 E_EDIT = '<tg-emoji emoji-id="5879841310902324730">✏️</tg-emoji>'
 E_BAN = '<tg-emoji emoji-id="5872829476143894491">🚫</tg-emoji>'
 E_COIN = '<tg-emoji emoji-id="5904462880941545555">🪙</tg-emoji>'
-E_CAT = '<tg-emoji emoji-id="5211202447233550636">🐱</tg-emoji>'
 E_ALFA = '<tg-emoji emoji-id="5469731002819581892">💳</tg-emoji>'
 E_HOME = '<tg-emoji emoji-id="6042137469204303531">🏠</tg-emoji>'
 E_REPORT = '<tg-emoji emoji-id="5323679617716863034">🚨</tg-emoji>'
 E_CHART = '<tg-emoji emoji-id="5994378914636500516">📈</tg-emoji>'
+E_USER = '<tg-emoji emoji-id="5316887736823591263">👤</tg-emoji>'
+E_PHONE = '<tg-emoji emoji-id="5967591100532134862">☎️</tg-emoji>'
+E_WARNING = '<tg-emoji emoji-id="5364244918107650825">⚠️</tg-emoji>'
+E_HEART = '<tg-emoji emoji-id="5408865518029414781">❤️</tg-emoji>'
+
+# Два разных котика: для покупателя и для админа
+E_CAT_BUYER = '<tg-emoji emoji-id="5426982145350456085">🐱</tg-emoji>'
+E_CAT_ADMIN = '<tg-emoji emoji-id="5211202447233550636">🐱</tg-emoji>'
 # ===============================================
 
 # Список подарков
@@ -694,9 +701,9 @@ async def admin_accept(callback: types.CallbackQuery):
             parse_mode="HTML"
         )
     else:
-        reqs = f"{E_ALFA} Банк: {RUB_BANK}\n📱 Номер: <code>{RUB_PHONE}</code>\n👤 Получатель: {RUB_NAME}"
+        reqs = f"{E_ALFA} Банк: {RUB_BANK}\n{E_PHONE} Номер: <code>{RUB_PHONE}</code>\n{E_USER} Получатель: {RUB_NAME}"
         warning_text = (
-            "\n\n⚠️ <b>Внимание!</b> Если вы отправили средства на реквизиты другого банка, "
+            f"\n\n{E_WARNING} <b>Внимание!</b> Если вы отправили средства на реквизиты другого банка, "
             "товар выдан не будет, а средства не возвращаются. Сделка будет отменена."
         )
         buttons = [
@@ -863,7 +870,7 @@ async def admin_complete(callback: types.CallbackQuery):
     await bot.send_message(
         deal['buyer_id'], 
         f"{E_CHECK} Сделка #{deal_id} завершена! Звёзды успешно отправлены на @{deal['recipient_username']}.\n\n"
-        f"<b>Благодарю за доверие!</b> {E_CAT}\n"
+        f"<b>Благодарю за доверие!</b> {E_CAT_BUYER}\n"
         f"Оставьте, пожалуйста, отзыв с моим {MY_USERNAME}\n\n"
         f"Пример: <code>{MY_USERNAME} не скам</code>",
         parse_mode="HTML"
@@ -1101,7 +1108,7 @@ async def handle_text_review(message: types.Message):
             forwarded_msg = await bot.forward_message(chat_id=ADMIN_ID, from_chat_id=message.chat.id, message_id=message.message_id)
             await bot.send_message(
                 ADMIN_ID, 
-                f"📝 <b>Отзыв к сделке #{deal_id}</b>\nОт: {user_info}", 
+                f"📝 {E_CAT_ADMIN} <b>Отзыв к сделке #{deal_id}</b>\nОт: {user_info}", 
                 reply_to_message_id=forwarded_msg.message_id,
                 reply_markup=admin_kb,
                 parse_mode="HTML"
@@ -1110,7 +1117,9 @@ async def handle_text_review(message: types.Message):
             print(f"Error sending review: {e}")
 
         cursor.execute("UPDATE deals SET awaiting_review = 0 WHERE id = %s", (deal_id,))
-        await message.answer("Спасибо за ваш отзыв! ❤️")
+        
+        # ТУТ ИЗМЕНЕНО: теперь используется премиум-сердечко
+        await message.answer(f"Спасибо за ваш отзыв! {E_HEART}", parse_mode="HTML")
         return
 
 async def handle(request):
