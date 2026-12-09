@@ -40,28 +40,19 @@ MY_USERNAME = "@frosyyy"
 REVIEWS_CHANNEL = "https://t.me/otzfrosy"
 
 # ========== ПРЕМИУМ ЭМОДЗИ (ВАШИ ID) ==========
-# 1. Звезды
 E_STAR = '<tg-emoji emoji-id="5362002777675433441">⭐</tg-emoji>'
-# 2. Фото чека
 E_PHOTO = '<tg-emoji emoji-id="6048896442058150625">📷</tg-emoji>'
-# 3. Назад
 E_BACK = '<tg-emoji emoji-id="6039539366177541657">⬅️</tg-emoji>'
-# 4. Зеленая галочка (Принять/Готово)
 E_CHECK = '<tg-emoji emoji-id="5319248624511631572">✅</tg-emoji>'
-# 5. Отмена/Крестик
 E_CROSS = '<tg-emoji emoji-id="5985346521103604145">❌</tg-emoji>'
-# 6. Подарок
 E_GIFT = '<tg-emoji emoji-id="6037175527846975726">🎁</tg-emoji>'
-# 7. Возле юза и канала (Вторая галочка)
 E_PROFILE = '<tg-emoji emoji-id="5276489300207217985">✅</tg-emoji>'
-# 8. Деньги/Валюта
 E_MONEY = '<tg-emoji emoji-id="5897958754267174109">💰</tg-emoji>'
-# 9. Оценить/Жалоба
 E_LIKE = '<tg-emoji emoji-id="6041720006973067267">👍</tg-emoji>'
-# 10. Карандаш (Связаться/Написать)
 E_EDIT = '<tg-emoji emoji-id="5879841310902324730">✏️</tg-emoji>'
-# 11. Запрет/Бан/Отказ
 E_BAN = '<tg-emoji emoji-id="5872829476143894491">🚫</tg-emoji>'
+E_COIN = '<tg-emoji emoji-id="5904462880941545555">🪙</tg-emoji>'
+E_CAT = '<tg-emoji emoji-id="5426982145350456085">💞</tg-emoji>'
 # ===============================================
 
 # Список подарков
@@ -780,9 +771,10 @@ async def process_receipt(message: types.Message, state: FSMContext):
 
     currency = deal.get('currency', 'UAH')
     
+    # ТУТ ИЗМЕНЕНО: Добавлен icon_custom_emoji_id="6048896442058150625" (E_PHOTO) для кнопки скриншота
     admin_buttons = [
         [InlineKeyboardButton(text="Звёзды выданы, завершить", callback_data=f"complete_{deal_id}", icon_custom_emoji_id="5319248624511631572")],
-        [InlineKeyboardButton(text="Отправить скриншот покупателю", callback_data=f"sendscreen_{deal_id}")],
+        [InlineKeyboardButton(text="Отправить скриншот покупателю", callback_data=f"sendscreen_{deal_id}", icon_custom_emoji_id="6048896442058150625")],
         [InlineKeyboardButton(text="Связаться с покупателем", callback_data=f"contact_{deal['buyer_id']}", icon_custom_emoji_id="5879841310902324730")],
         [InlineKeyboardButton(text="Отменить сделку", callback_data=f"admin_cancel_{deal_id}", icon_custom_emoji_id="5985346521103604145")]
     ]
@@ -811,8 +803,9 @@ async def process_receipt(message: types.Message, state: FSMContext):
 
     price_display = int(deal['price_uah'])
 
+    # ТУТ ИЗМЕНЕНО: Заменен обычный значок 💰 на переменную {E_COIN}
     caption_text = (
-        f"💰 Чек по сделке #{deal_id} ({currency})\n"
+        f"{E_COIN} Чек по сделке #{deal_id} ({currency})\n"
         f"Тип: {deal_type_text}{gift_text}{admin_instruction}\n"
         f"Звёзд: {deal['stars_amount']} {E_STAR}\n"
         f"Получатель: @{deal['recipient_username']}\n"
@@ -865,11 +858,13 @@ async def admin_complete(callback: types.CallbackQuery):
 
     cursor.execute("UPDATE deals SET status = 'completed', awaiting_review = 1 WHERE id = %s", (deal_id,))
 
+    # ТУТ ИЗМЕНЕНО: Текст отзыва заменен на тот, что на последнем скрине, с добавлением {E_CAT}
     await bot.send_message(
         deal['buyer_id'], 
         f"{E_CHECK} Сделка #{deal_id} завершена! Звёзды успешно отправлены на @{deal['recipient_username']}.\n\n"
-        f"Пожалуйста, оставьте отзыв об этой сделке (например: {MY_USERNAME} не скам).\n"
-        f"Просто напишите ваш отзыв следующим сообщением сюда:", 
+        f"БЛАГОДАРЮ ЗА ДОВЕРИЕ! {E_CAT}\n"
+        f"ОСТАВЬТЕ ПОЖАЛУЙСТА ОТЗЫВ С МОИМ {MY_USERNAME}\n\n"
+        f"ПРИМЕР: {MY_USERNAME} НЕ СКАМ",
         parse_mode="HTML"
     )
     await callback.message.edit_caption(callback.message.html_caption + f"\n\n{E_CHECK} Завершено.", parse_mode="HTML")
