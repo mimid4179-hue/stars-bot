@@ -17,9 +17,18 @@ from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
 ADMIN_ID = int(os.environ.get("ADMIN_ID", 0))
 
-CARD_NUMBER_UAH = os.environ.get("CARD_NUMBER", "0000 0000 0000 0000")
-CARD_NAME_UAH = os.environ.get("CARD_NAME", "Имя Фамилия")
+# --- Реквизиты UAH (Монобанк и Приват) ---
+CARD_MONO = os.environ.get("CARD_MONO", "4441111067937569")
+NAME_MONO = os.environ.get("NAME_MONO", "Диана С.")
 
+CARD_PRIVAT = os.environ.get("CARD_PRIVAT", "5168752178235969")
+NAME_PRIVAT = os.environ.get("NAME_PRIVAT", "Имя Фамилия")
+
+# --- Premium Эмодзи ID (если пусто, будет обычный 🏦) ---
+EMOJI_ID_MONO = os.environ.get("EMOJI_ID_MONO", "") 
+EMOJI_ID_PRIVAT = os.environ.get("EMOJI_ID_PRIVAT", "")
+
+# --- Реквизиты RUB ---
 RUB_PHONE = os.environ.get("RUB_PHONE", "+7 900 087 3812")
 RUB_NAME = os.environ.get("RUB_NAME", "Алексей М.")
 RUB_BANK = os.environ.get("RUB_BANK", "Альфа Банк")
@@ -629,15 +638,38 @@ async def admin_accept(callback: types.CallbackQuery):
         anon_text = " (Анонимно 🕵️‍♂️)" if deal['is_anonymous'] else ""
         gift_text = f"\nПодарки: {', '.join(gift_names)}{anon_text}"
 
+    price_display = int(deal['price_uah'])
+
     if currency == 'UAH':
-        reqs = f"<code>{CARD_NUMBER_UAH}</code>\n{CARD_NAME_UAH}"
-        # Предупреждение только для рубля
-        warning_text = ""
+        # Динамически формируем теги с премиум эмодзи (или обычным, если ID пустой)
+        emoji_mono_tag = f'<tg-emoji emoji-id="{EMOJI_ID_MONO}">🏦</tg-emoji>' if EMOJI_ID_MONO else '🏦'
+        emoji_privat_tag = f'<tg-emoji emoji-id="{EMOJI_ID_PRIVAT}">🏦</tg-emoji>' if EMOJI_ID_PRIVAT else '🏦'
+
+        reqs = (
+            f"{emoji_mono_tag} <b>Монобанк</b>\n"
+            f"<code>{CARD_MONO}</code>\n"
+            f"{NAME_MONO}\n\n"
+            f"{emoji_privat_tag} <b>ПриватБанк</b>\n"
+            f"<code>{CARD_PRIVAT}</code>\n"
+            f"{NAME_PRIVAT}"
+        )
+        
         buttons = [
             [InlineKeyboardButton(text="📸 Я оплатил, прикрепить чек", callback_data=f"paid_{deal_id}")],
             [InlineKeyboardButton(text="💬 Связаться с продавцом", callback_data="contact_admin")],
             [InlineKeyboardButton(text="❌ Отменить сделку", callback_data=f"buyer_cancel_{deal_id}")]
         ]
+
+        await bot.send_message(
+            deal['buyer_id'],
+            f"✅ Сделка #{deal_id} принята!\n"
+            f"Тип: {deal_type_text}{gift_text}\n"
+            f"К оплате: <b>{price_display} грн</b>\n\n"
+            f"Переведи по удобным реквизитам:\n\n{reqs}\n\n"
+            f"После оплаты нажми кнопку и прикрепи скриншот.",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons),
+            parse_mode="HTML"
+        )
     else:
         reqs = f"📱 Номер: <code>{RUB_PHONE}</code>\n👤 Получатель: {RUB_NAME}\n🏦 Банк: {RUB_BANK}"
         warning_text = (
@@ -651,18 +683,17 @@ async def admin_accept(callback: types.CallbackQuery):
             [InlineKeyboardButton(text="⛔️ Отменить (Ошибся банком)", callback_data=f"wrong_bank_cancel_{deal_id}")]
         ]
 
-    buyer_kb = InlineKeyboardMarkup(inline_keyboard=buttons)
-    
-    price_display = int(deal['price_uah'])
-    
-    await bot.send_message(deal['buyer_id'],
-        f"✅ Сделка #{deal_id} принята!\n"
-        f"Тип: {deal_type_text}{gift_text}\n"
-        f"Переведи {price_display} {curr_symbol} по реквизитам:\n{reqs}\n"
-        f"{warning_text}\n"
-        f"После оплаты нажми кнопку и прикрепи скриншот.",
-        reply_markup=buyer_kb, parse_mode="HTML"
-    )
+        await bot.send_message(
+            deal['buyer_id'],
+            f"✅ Сделка #{deal_id} принята!\n"
+            f"Тип: {deal_type_text}{gift_text}\n"
+            f"Переведи {price_display} руб по реквизитам:\n{reqs}\n"
+            f"{warning_text}\n"
+            f"После оплаты нажми кнопку и прикрепи скриншот.",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons),
+            parse_mode="HTML"
+        )
+        
     await callback.message.edit_text(callback.message.text + "\n\n✅ Ты принял сделку.")
     await callback.answer()
 
@@ -728,7 +759,6 @@ async def process_receipt(message: types.Message, state: FSMContext):
         [InlineKeyboardButton(text="❌ Отменить сделку", callback_data=f"admin_cancel_{deal_id}")]
     ]
     
-    # Кнопка для админа тоже только для RUB
     if currency == 'RUB':
         admin_buttons.append([InlineKeyboardButton(text="⛔️ Отменить (Ошибся банком)", callback_data=f"admin_wrong_bank_cancel_{deal_id}")])
         
