@@ -19,12 +19,12 @@ ADMIN_ID = int(os.environ.get("ADMIN_ID", 0))
 
 # --- Реквизиты UAH (Монобанк и Приват) ---
 CARD_MONO = os.environ.get("CARD_MONO", "4441111067937569")
-NAME_MONO = os.environ.get("NAME_MONO", "Диана С.")
+NAME_MONO = os.environ.get("NAME_MONO", "Діана С.")
 
 CARD_PRIVAT = os.environ.get("CARD_PRIVAT", "5168752178235969")
-NAME_PRIVAT = os.environ.get("NAME_PRIVAT", "Имя Фамилия")
+NAME_PRIVAT = os.environ.get("NAME_PRIVAT", "Діана С.")
 
-# --- Premium Эмодзи ID (если пусто, будет обычный 🏦) ---
+# --- Premium Эмодзи ID для банков ---
 EMOJI_ID_MONO = os.environ.get("EMOJI_ID_MONO", "") 
 EMOJI_ID_PRIVAT = os.environ.get("EMOJI_ID_PRIVAT", "")
 
@@ -38,6 +38,29 @@ DATABASE_URL = os.environ.get("DATABASE_URL")
 
 MY_USERNAME = "@frosyyy"
 REVIEWS_CHANNEL = "https://t.me/otzfrosy"
+
+# ========== ПРЕМИУМ ЭМОДЗИ (ВАШИ ID) ==========
+# 1. Звезды
+E_STAR = '<tg-emoji emoji-id="5362002777675433441">⭐</tg-emoji>'
+# 2. Фото чека
+E_PHOTO = '<tg-emoji emoji-id="6048896442058150625">📷</tg-emoji>'
+# 3. Назад
+E_BACK = '<tg-emoji emoji-id="6039539366177541657">⬅️</tg-emoji>'
+# 4. Зеленая галочка (Принять/Готово)
+E_CHECK = '<tg-emoji emoji-id="5319248624511631572">✅</tg-emoji>'
+# 5. Отмена/Крестик
+E_CROSS = '<tg-emoji emoji-id="5985346521103604145">❌</tg-emoji>'
+# 6. Подарок
+E_GIFT = '<tg-emoji emoji-id="6037175527846975726">🎁</tg-emoji>'
+# 7. Возле юза и канала (Вторая галочка)
+E_PROFILE = '<tg-emoji emoji-id="5276489300207217985">✅</tg-emoji>'
+# 8. Деньги/Валюта
+E_MONEY = '<tg-emoji emoji-id="5897958754267174109">💰</tg-emoji>'
+# 9. Оценить/Жалоба
+E_LIKE = '<tg-emoji emoji-id="6041720006973067267">👍</tg-emoji>'
+# 10. Карандаш (Связаться/Написать)
+E_EDIT = '<tg-emoji emoji-id="5879841310902324730">✏️</tg-emoji>'
+# ===============================================
 
 # Список подарков
 GIFTS = {
@@ -155,7 +178,7 @@ async def close_expired_deal(deal_id: int, buyer_id: int):
     if deal and deal['status'] in ('pending', 'accepted'):
         update_deal_status(deal_id, 'expired')
         try:
-            await bot.send_message(buyer_id, f"❌ Сделка #{deal_id} автоматически отменена, так как истекло время ({DEAL_TIMEOUT_MINUTES} мин).")
+            await bot.send_message(buyer_id, f"{E_CROSS} Сделка #{deal_id} автоматически отменена, так как истекло время ({DEAL_TIMEOUT_MINUTES} мин).", parse_mode="HTML")
         except: pass
         try:
             await bot.send_message(ADMIN_ID, f"⏰ Сделка #{deal_id} отменена по таймауту.")
@@ -164,8 +187,8 @@ async def close_expired_deal(deal_id: int, buyer_id: int):
 def get_nav_kb(back_cb: str):
     return InlineKeyboardMarkup(inline_keyboard=[
         [
-            InlineKeyboardButton(text="⬅️ Назад", callback_data=back_cb),
-            InlineKeyboardButton(text="❌ Отменить", callback_data="cancel_deal")
+            InlineKeyboardButton(text="⬅️ Назад", callback_data=back_cb, icon_custom_emoji_id="6039539366177541657"),
+            InlineKeyboardButton(text="❌ Отменить", callback_data="cancel_deal", icon_custom_emoji_id="5985346521103604145")
         ]
     ])
 
@@ -193,7 +216,7 @@ async def show_bans_list(message_or_callback):
     for b in banned:
         uid = b['user_id']
         text += f"ID: <code>{uid}</code>\n"
-        kb_buttons.append([InlineKeyboardButton(text=f"✅ Разбанить {uid}", callback_data=f"unban_{uid}")])
+        kb_buttons.append([InlineKeyboardButton(text=f"✅ Разбанить {uid}", callback_data=f"unban_{uid}", icon_custom_emoji_id="5319248624511631572")])
     
     kb = InlineKeyboardMarkup(inline_keyboard=kb_buttons)
     
@@ -209,7 +232,7 @@ async def unban_user(callback: types.CallbackQuery):
     cursor.execute("DELETE FROM banned_users WHERE user_id = %s", (user_id,))
     await callback.answer(f"Пользователь {user_id} разбанен!", show_alert=True)
     try:
-        await bot.send_message(user_id, "✅ Вы были разблокированы администратором. Вы снова можете пользоваться ботом.")
+        await bot.send_message(user_id, f"{E_CHECK} Вы были разблокированы администратором. Вы снова можете пользоваться ботом.", parse_mode="HTML")
     except: pass
     await show_bans_list(callback)
 
@@ -246,7 +269,7 @@ async def cmd_stats(message: types.Message):
         rev_count = cursor.fetchone()['c']
         cursor.execute("SELECT COUNT(*) AS c FROM deals")
         deal_count = cursor.fetchone()['c']
-        await message.answer(f"📊 <b>Статистика базы данных:</b>\n\nОценок: {rev_count}\nСделок: {deal_count}\n\nБаза данных: Подключена ✅", parse_mode="HTML")
+        await message.answer(f"📊 <b>Статистика базы данных:</b>\n\nОценок: {rev_count}\nСделок: {deal_count}\n\nБаза данных: Подключена {E_CHECK}", parse_mode="HTML")
     except Exception as e:
         await message.answer(f"❌ <b>Ошибка базы данных:</b>\n<code>{e}</code>", parse_mode="HTML")
 
@@ -271,7 +294,7 @@ async def cmd_review(message: types.Message):
             InlineKeyboardButton(text="4⭐", callback_data="rate_4"),
             InlineKeyboardButton(text="5⭐", callback_data="rate_5")
         ],
-        [InlineKeyboardButton(text="Перейти в канал с отзывами", url=REVIEWS_CHANNEL)]
+        [InlineKeyboardButton(text="Перейти в канал с отзывами", url=REVIEWS_CHANNEL, icon_custom_emoji_id="6041720006973067267")]
     ])
     await message.answer(text, reply_markup=kb, parse_mode="HTML")
 
@@ -290,21 +313,21 @@ async def start(message: types.Message, state: FSMContext):
     text = (
         f"Здравствуйте!\n\n"
         f"Тут вы можете купить моментальные звёзды на баланс либо подарком.\n"
-        f"✅ Звёзды приходят моментально, всё абсолютно безопасно.\n\n"
-        f"💵 <b>Курс (UAH):</b>\n"
+        f"{E_CHECK} Звёзды приходят моментально, всё абсолютно безопасно.\n\n"
+        f"{E_MONEY} <b>Курс (UAH):</b>\n"
         f"50-99 звёзд — 0.8 грн\n"
         f"от 100 — 0.75 грн\n\n"
-        f"💵 <b>Курс (RUB):</b>\n"
+        f"{E_MONEY} <b>Курс (RUB):</b>\n"
         f"50-99 звёзд — 1.55 руб\n"
         f"от 100 — 1.5 руб\n\n"
-        f"👤 Мой профиль: {MY_USERNAME}\n"
-        f"🌟 Отзывы: @otzfrosy\n\n"
+        f"{E_PROFILE} Мой профиль: {MY_USERNAME}\n"
+        f"{E_PROFILE} Отзывы: @otzfrosy\n\n"
         f"Если есть дополнительные вопросы, обращайтесь."
     )
     kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="⭐ Купить звёзды", callback_data="choose_currency")],
-        [InlineKeyboardButton(text="💬 Связаться с продавцом", callback_data="contact_admin")],
-        [InlineKeyboardButton(text="📝 Оценить бота", callback_data="show_reviews")]
+        [InlineKeyboardButton(text="⭐ Купить звёзды", callback_data="choose_currency", icon_custom_emoji_id="5362002777675433441")],
+        [InlineKeyboardButton(text="Связаться с продавцом", callback_data="contact_admin", icon_custom_emoji_id="5879841310902324730")],
+        [InlineKeyboardButton(text="📝 Оценить бота", callback_data="show_reviews", icon_custom_emoji_id="6041720006973067267")]
     ])
     await message.answer(text, reply_markup=kb, parse_mode="HTML")
 
@@ -336,22 +359,22 @@ async def cmd_report(message: types.Message, state: FSMContext):
 async def cancel_deal_cb(callback: types.CallbackQuery, state: FSMContext):
     await state.clear()
     try:
-        await callback.message.edit_text("❌ Действие отменено. Вы можете начать заново, нажав /start.")
+        await callback.message.edit_text(f"{E_CROSS} Действие отменено. Вы можете начать заново, нажав /start.", parse_mode="HTML")
     except:
-        await callback.message.answer("❌ Действие отменено. Вы можете начать заново, нажав /start.")
+        await callback.message.answer(f"{E_CROSS} Действие отменено. Вы можете начать заново, нажав /start.", parse_mode="HTML")
     await callback.answer()
 
 async def choose_currency(message_or_callback, state: FSMContext):
-    text = "Выберите валюту для оплаты:"
+    text = f"{E_MONEY} Выберите валюту для оплаты:"
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="🇺🇦 Оплатить в UAH (Гривна)", callback_data="curr_UAH")],
         [InlineKeyboardButton(text="🇷🇺 Оплатить в RUB (Рубль)", callback_data="curr_RUB")],
-        [InlineKeyboardButton(text="❌ Отменить", callback_data="cancel_deal")]
+        [InlineKeyboardButton(text="❌ Отменить", callback_data="cancel_deal", icon_custom_emoji_id="5985346521103604145")]
     ])
     if isinstance(message_or_callback, types.Message):
-        await message_or_callback.answer(text, reply_markup=kb)
+        await message_or_callback.answer(text, reply_markup=kb, parse_mode="HTML")
     else:
-        await message_or_callback.message.edit_text(text, reply_markup=kb)
+        await message_or_callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
     await state.set_state(DealForm.choosing_currency)
 
 @dp.callback_query(F.data == "choose_currency")
@@ -379,13 +402,14 @@ async def choose_type(message_or_callback, state: FSMContext):
     text = (
         f"Валюта: <b>{curr_symbol}</b>\n\n"
         "Выберите способ покупки:\n\n"
-        "⭐ <b>На баланс</b> — звёзды будут зачислены на ваш аккаунт.\n"
-        "🎁 <b>Подарком</b> — вы сможете выбрать один или несколько подарков."
+        f"{E_STAR} <b>На баланс</b> — звёзды будут зачислены на ваш аккаунт.\n"
+        f"{E_GIFT} <b>Подарком</b> — вы сможете выбрать один или несколько подарков."
     )
     kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="⭐ На баланс", callback_data="type_balance")],
-        [InlineKeyboardButton(text="🎁 Подарком", callback_data="type_gift")],
-        [InlineKeyboardButton(text="⬅️ Назад", callback_data="back_to_currency"), InlineKeyboardButton(text="❌ Отменить", callback_data="cancel_deal")]
+        [InlineKeyboardButton(text="⭐ На баланс", callback_data="type_balance", icon_custom_emoji_id="5362002777675433441")],
+        [InlineKeyboardButton(text="🎁 Подарком", callback_data="type_gift", icon_custom_emoji_id="6037175527846975726")],
+        [InlineKeyboardButton(text="⬅️ Назад", callback_data="back_to_currency", icon_custom_emoji_id="6039539366177541657"), 
+         InlineKeyboardButton(text="❌ Отменить", callback_data="cancel_deal", icon_custom_emoji_id="5985346521103604145")]
     ])
     if isinstance(message_or_callback, types.Message):
         await message_or_callback.answer(text, reply_markup=kb, parse_mode="HTML")
@@ -418,7 +442,7 @@ async def show_gift_menu(message: types.Message, state: FSMContext):
     curr_symbol = "грн" if curr == 'UAH' else "руб"
     
     text = (
-        "🎁 <b>Покупка подарком</b>\n\n"
+        f"{E_GIFT} <b>Покупка подарком</b>\n\n"
         f"Валюта: <b>{curr_symbol}</b>\n\n"
         "Выберите подарки (можно несколько):\n"
     )
@@ -440,8 +464,9 @@ async def show_gift_menu(message: types.Message, state: FSMContext):
     text += f"\nВыбрано: <b>{total_stars} ⭐</b> на сумму <b>{total_price} {curr_symbol}</b>"
     
     buttons.append([InlineKeyboardButton(text="🗑 Очистить выбор", callback_data="gift_clear")])
-    buttons.append([InlineKeyboardButton(text="✅ Подтвердить выбор", callback_data="gift_confirm")])
-    buttons.append([InlineKeyboardButton(text="⬅️ Назад", callback_data="back_to_type"), InlineKeyboardButton(text="❌ Отменить", callback_data="cancel_deal")])
+    buttons.append([InlineKeyboardButton(text="✅ Подтвердить выбор", callback_data="gift_confirm", icon_custom_emoji_id="5319248624511631572")])
+    buttons.append([InlineKeyboardButton(text="⬅️ Назад", callback_data="back_to_type", icon_custom_emoji_id="6039539366177541657"), 
+                    InlineKeyboardButton(text="❌ Отменить", callback_data="cancel_deal", icon_custom_emoji_id="5985346521103604145")])
     
     kb = InlineKeyboardMarkup(inline_keyboard=buttons)
     
@@ -474,7 +499,8 @@ async def handle_gift_choice(callback: types.CallbackQuery, state: FSMContext):
         kb = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="👤 Нет, показать имя отправителя", callback_data="anon_no")],
             [InlineKeyboardButton(text="🕵️‍♂️ Да, скрыть имя отправителя", callback_data="anon_yes")],
-            [InlineKeyboardButton(text="⬅️ Назад", callback_data="back_to_gifts"), InlineKeyboardButton(text="❌ Отменить", callback_data="cancel_deal")]
+            [InlineKeyboardButton(text="⬅️ Назад", callback_data="back_to_gifts", icon_custom_emoji_id="6039539366177541657"), 
+             InlineKeyboardButton(text="❌ Отменить", callback_data="cancel_deal", icon_custom_emoji_id="5985346521103604145")]
         ])
         await callback.message.answer("Хотите ли вы скрыть имя отправителя при отправке подарка?", reply_markup=kb)
         await state.set_state(DealForm.choosing_anonymity)
@@ -574,7 +600,7 @@ async def process_recipient(message: types.Message, state: FSMContext):
         await state.clear()
         return
 
-    type_text = "🎁 Подарком" if deal_type == 'gift' else "⭐ На баланс"
+    type_text = f"{E_GIFT} Подарком" if deal_type == 'gift' else f"{E_STAR} На баланс"
     gift_text = ""
     if deal_type == 'gift':
         gift_names = [GIFTS[k]['name'] for k in selected_gifts]
@@ -582,20 +608,21 @@ async def process_recipient(message: types.Message, state: FSMContext):
         gift_text = f"\nПодарки: {', '.join(gift_names)}{anon_text}"
 
     await message.answer(
-        f"✅ Сделка #{deal_id} создана.\n"
+        f"{E_CHECK} Сделка #{deal_id} создана.\n"
         f"Тип: {type_text}\n"
         f"Звёзд: {stars}{gift_text}\n"
         f"К оплате: {price} {curr_symbol}\n"
         f"Получатель: @{recipient}\n\n"
-        f"Жди подтверждения от админа. Время: {DEAL_TIMEOUT_MINUTES} мин."
+        f"Жди подтверждения от админа. Время: {DEAL_TIMEOUT_MINUTES} мин.",
+        parse_mode="HTML"
     )
 
     admin_kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="✅ Принять", callback_data=f"accept_{deal_id}"),
-         InlineKeyboardButton(text="❌ Отказаться", callback_data=f"decline_{deal_id}")],
-        [InlineKeyboardButton(text="💬 Связаться с покупателем", callback_data=f"contact_{message.from_user.id}"),
+        [InlineKeyboardButton(text="✅ Принять", callback_data=f"accept_{deal_id}", icon_custom_emoji_id="5319248624511631572"),
+         InlineKeyboardButton(text="❌ Отказаться", callback_data=f"decline_{deal_id}", icon_custom_emoji_id="5985346521103604145")],
+        [InlineKeyboardButton(text="Связаться с покупателем", callback_data=f"contact_{message.from_user.id}", icon_custom_emoji_id="5879841310902324730"),
          InlineKeyboardButton(text="🚫 Забанить", callback_data=f"ban_{message.from_user.id}")],
-        [InlineKeyboardButton(text="❌ Отменить сделку", callback_data=f"admin_cancel_{deal_id}")]
+        [InlineKeyboardButton(text="❌ Отменить сделку", callback_data=f"admin_cancel_{deal_id}", icon_custom_emoji_id="5985346521103604145")]
     ])
     
     anon_info = ""
@@ -613,7 +640,7 @@ async def process_recipient(message: types.Message, state: FSMContext):
         f"Цена: {price} {curr_symbol}\n"
         f"Получатель: @{recipient}"
     )
-    await bot.send_message(ADMIN_ID, admin_msg, reply_markup=admin_kb)
+    await bot.send_message(ADMIN_ID, admin_msg, reply_markup=admin_kb, parse_mode="HTML")
     asyncio.create_task(close_expired_deal(deal_id, message.from_user.id))
     await state.clear()
 
@@ -630,7 +657,7 @@ async def admin_accept(callback: types.CallbackQuery):
     currency = deal.get('currency', 'UAH')
     curr_symbol = "грн" if currency == 'UAH' else "руб"
     
-    deal_type_text = "🎁 Подарком" if deal['deal_type'] == 'gift' else "⭐ На баланс"
+    deal_type_text = f"{E_GIFT} Подарком" if deal['deal_type'] == 'gift' else f"{E_STAR} На баланс"
     gift_text = ""
     if deal['deal_type'] == 'gift' and deal['gift_items']:
         selected = json.loads(deal['gift_items'])
@@ -641,7 +668,6 @@ async def admin_accept(callback: types.CallbackQuery):
     price_display = int(deal['price_uah'])
 
     if currency == 'UAH':
-        # Динамически формируем теги с премиум эмодзи (или обычным, если ID пустой)
         emoji_mono_tag = f'<tg-emoji emoji-id="{EMOJI_ID_MONO}">🏦</tg-emoji>' if EMOJI_ID_MONO else '🏦'
         emoji_privat_tag = f'<tg-emoji emoji-id="{EMOJI_ID_PRIVAT}">🏦</tg-emoji>' if EMOJI_ID_PRIVAT else '🏦'
 
@@ -655,14 +681,14 @@ async def admin_accept(callback: types.CallbackQuery):
         )
         
         buttons = [
-            [InlineKeyboardButton(text="📸 Я оплатил, прикрепить чек", callback_data=f"paid_{deal_id}")],
-            [InlineKeyboardButton(text="💬 Связаться с продавцом", callback_data="contact_admin")],
-            [InlineKeyboardButton(text="❌ Отменить сделку", callback_data=f"buyer_cancel_{deal_id}")]
+            [InlineKeyboardButton(text="📸 Я оплатил, прикрепить чек", callback_data=f"paid_{deal_id}", icon_custom_emoji_id="6048896442058150625")],
+            [InlineKeyboardButton(text="Связаться с продавцом", callback_data="contact_admin", icon_custom_emoji_id="5879841310902324730")],
+            [InlineKeyboardButton(text="❌ Отменить сделку", callback_data=f"buyer_cancel_{deal_id}", icon_custom_emoji_id="5985346521103604145")]
         ]
 
         await bot.send_message(
             deal['buyer_id'],
-            f"✅ Сделка #{deal_id} принята!\n"
+            f"{E_CHECK} Сделка #{deal_id} принята!\n"
             f"Тип: {deal_type_text}{gift_text}\n"
             f"К оплате: <b>{price_display} грн</b>\n\n"
             f"Переведи по удобным реквизитам:\n\n{reqs}\n\n"
@@ -677,15 +703,15 @@ async def admin_accept(callback: types.CallbackQuery):
             "товар выдан не будет, а средства не возвращаются. Сделка будет отменена."
         )
         buttons = [
-            [InlineKeyboardButton(text="📸 Я оплатил, прикрепить чек", callback_data=f"paid_{deal_id}")],
-            [InlineKeyboardButton(text="💬 Связаться с продавцом", callback_data="contact_admin")],
-            [InlineKeyboardButton(text="❌ Отменить сделку", callback_data=f"buyer_cancel_{deal_id}")],
-            [InlineKeyboardButton(text="⛔️ Отменить (Ошибся банком)", callback_data=f"wrong_bank_cancel_{deal_id}")]
+            [InlineKeyboardButton(text="📸 Я оплатил, прикрепить чек", callback_data=f"paid_{deal_id}", icon_custom_emoji_id="6048896442058150625")],
+            [InlineKeyboardButton(text="Связаться с продавцом", callback_data="contact_admin", icon_custom_emoji_id="5879841310902324730")],
+            [InlineKeyboardButton(text="❌ Отменить сделку", callback_data=f"buyer_cancel_{deal_id}", icon_custom_emoji_id="5985346521103604145")],
+            [InlineKeyboardButton(text="⛔️ Отменить (Ошибся банком)", callback_data=f"wrong_bank_cancel_{deal_id}", icon_custom_emoji_id="5985346521103604145")]
         ]
 
         await bot.send_message(
             deal['buyer_id'],
-            f"✅ Сделка #{deal_id} принята!\n"
+            f"{E_CHECK} Сделка #{deal_id} принята!\n"
             f"Тип: {deal_type_text}{gift_text}\n"
             f"Переведи {price_display} руб по реквизитам:\n{reqs}\n"
             f"{warning_text}\n"
@@ -694,7 +720,7 @@ async def admin_accept(callback: types.CallbackQuery):
             parse_mode="HTML"
         )
         
-    await callback.message.edit_text(callback.message.text + "\n\n✅ Ты принял сделку.")
+    await callback.message.edit_text(callback.message.html_text + f"\n\n{E_CHECK} Ты принял сделку.", parse_mode="HTML")
     await callback.answer()
 
 @dp.callback_query(F.data.startswith("decline_"))
@@ -707,8 +733,8 @@ async def admin_decline(callback: types.CallbackQuery):
         await callback.answer("Сделка неактивна", show_alert=True); return
 
     update_deal_status(deal_id, 'declined')
-    await bot.send_message(deal['buyer_id'], f"❌ Сделка #{deal_id} отклонена. Попробуй позже.")
-    await callback.message.edit_text(callback.message.text + "\n\n❌ Ты отклонил сделку.")
+    await bot.send_message(deal['buyer_id'], f"{E_CROSS} Сделка #{deal_id} отклонена. Попробуй позже.", parse_mode="HTML")
+    await callback.message.edit_text(callback.message.html_text + f"\n\n{E_CROSS} Ты отклонил сделку.", parse_mode="HTML")
     await callback.answer()
 
 @dp.callback_query(F.data.startswith("paid_"))
@@ -720,7 +746,7 @@ async def buyer_paid(callback: types.CallbackQuery, state: FSMContext):
     await state.update_data(deal_id=deal_id)
     
     text = (
-        "📎 <b>Пожалуйста, отправьте подтверждение оплаты.</b>\n\n"
+        f"{E_PHOTO} <b>Пожалуйста, отправьте подтверждение оплаты.</b>\n\n"
         "Желательно в виде <b>PDF-квитанции</b> из банковского приложения, "
         "либо качественного скриншота/фото чека:"
     )
@@ -748,25 +774,25 @@ async def process_receipt(message: types.Message, state: FSMContext):
 
     update_deal_status(deal_id, 'paid', file_id)
     deal = get_deal(deal_id)
-    await message.answer(f"✅ Чек по сделке #{deal_id} получен. Жди выдачи звёзд.")
+    await message.answer(f"{E_CHECK} Чек по сделке #{deal_id} получен. Жди выдачи звёзд.", parse_mode="HTML")
 
     currency = deal.get('currency', 'UAH')
     
     admin_buttons = [
-        [InlineKeyboardButton(text="✅ Звёзды выданы, завершить", callback_data=f"complete_{deal_id}")],
+        [InlineKeyboardButton(text="✅ Звёзды выданы, завершить", callback_data=f"complete_{deal_id}", icon_custom_emoji_id="5319248624511631572")],
         [InlineKeyboardButton(text="📎 Отправить скриншот покупателю", callback_data=f"sendscreen_{deal_id}")],
-        [InlineKeyboardButton(text="💬 Связаться с покупателем", callback_data=f"contact_{deal['buyer_id']}")],
-        [InlineKeyboardButton(text="❌ Отменить сделку", callback_data=f"admin_cancel_{deal_id}")]
+        [InlineKeyboardButton(text="Связаться с покупателем", callback_data=f"contact_{deal['buyer_id']}", icon_custom_emoji_id="5879841310902324730")],
+        [InlineKeyboardButton(text="❌ Отменить сделку", callback_data=f"admin_cancel_{deal_id}", icon_custom_emoji_id="5985346521103604145")]
     ]
     
     if currency == 'RUB':
-        admin_buttons.append([InlineKeyboardButton(text="⛔️ Отменить (Ошибся банком)", callback_data=f"admin_wrong_bank_cancel_{deal_id}")])
+        admin_buttons.append([InlineKeyboardButton(text="⛔️ Отменить (Ошибся банком)", callback_data=f"admin_wrong_bank_cancel_{deal_id}", icon_custom_emoji_id="5985346521103604145")])
         
     admin_kb = InlineKeyboardMarkup(inline_keyboard=admin_buttons)
     
     curr_symbol = "грн" if currency == 'UAH' else "руб"
     
-    deal_type_text = "🎁 Подарком" if deal['deal_type'] == 'gift' else "⭐ На баланс"
+    deal_type_text = f"{E_GIFT} Подарком" if deal['deal_type'] == 'gift' else f"{E_STAR} На баланс"
     gift_text = ""
     if deal['deal_type'] == 'gift' and deal['gift_items']:
         selected = json.loads(deal['gift_items'])
@@ -843,7 +869,7 @@ async def admin_complete(callback: types.CallbackQuery):
         f"Пожалуйста, оставьте отзыв об этой сделке (например: {MY_USERNAME} не скам).\n"
         f"Просто напишите ваш отзыв следующим сообщением сюда:", 
     )
-    await callback.message.edit_caption(callback.message.caption + "\n\n✅ Завершено.")
+    await callback.message.edit_caption(callback.message.html_caption + f"\n\n{E_CHECK} Завершено.", parse_mode="HTML")
     await callback.answer()
 
 @dp.callback_query(F.data.startswith("buyer_cancel_"))
@@ -853,7 +879,11 @@ async def buyer_cancel(callback: types.CallbackQuery, state: FSMContext):
     if deal and deal['status'] in ('pending', 'accepted', 'paid'):
         update_deal_status(deal_id, 'cancelled')
         try:
-            await callback.message.edit_text(callback.message.text + "\n\n❌ Вы отменили сделку.", reply_markup=None)
+            await callback.message.edit_text(
+                callback.message.html_text + f"\n\n{E_CROSS} Вы отменили сделку.", 
+                reply_markup=None, 
+                parse_mode="HTML"
+            )
         except:
             await callback.message.answer("Вы отменили сделку.")
         await bot.send_message(ADMIN_ID, f"❌ <b>Покупатель отменил сделку #{deal_id}</b>", parse_mode="HTML")
@@ -870,8 +900,8 @@ async def wrong_bank_cancel(callback: types.CallbackQuery, state: FSMContext):
         update_deal_status(deal_id, 'cancelled')
         
         cancel_msg = (
-            callback.message.text + 
-            "\n\n⛔️ <b>Вы отменили сделку из-за выбора неверного банка.</b>\n"
+            callback.message.html_text + 
+            f"\n\n{E_CROSS} <b>Вы отменили сделку из-за выбора неверного банка.</b>\n"
             "Помните: средства, отправленные на реквизиты другого банка, не возвращаются."
         )
         try:
@@ -898,14 +928,17 @@ async def admin_wrong_bank_cancel(callback: types.CallbackQuery, state: FSMConte
     if deal and deal['status'] in ('pending', 'accepted', 'paid'):
         update_deal_status(deal_id, 'cancelled')
         try:
-            await callback.message.edit_text(callback.message.text + "\n\n⛔️ Вы отменили сделку (Покупатель ошибся банком).")
+            await callback.message.edit_text(
+                callback.message.html_text + f"\n\n{E_CROSS} Вы отменили сделку (Покупатель ошибся банком).",
+                parse_mode="HTML"
+            )
         except:
             await callback.message.answer("Вы отменили сделку (Покупатель ошибся банком).")
             
         try:
             await bot.send_message(
                 deal['buyer_id'],
-                "⛔️ <b>Продавец отменил сделку.</b>\n"
+                f"{E_CROSS} <b>Продавец отменил сделку.</b>\n"
                 "Причина: вы отправили средства на реквизиты другого банка.\n"
                 "⚠️ Помните: средства, отправленные не на тот банк, не возвращаются.",
                 parse_mode="HTML"
@@ -923,11 +956,14 @@ async def admin_cancel(callback: types.CallbackQuery, state: FSMContext):
     if deal and deal['status'] in ('pending', 'accepted', 'paid'):
         update_deal_status(deal_id, 'cancelled')
         try:
-            await callback.message.edit_text(callback.message.text + "\n\n❌ Вы отменили сделку.")
+            await callback.message.edit_text(
+                callback.message.html_text + f"\n\n{E_CROSS} Вы отменили сделку.",
+                parse_mode="HTML"
+            )
         except:
             await callback.message.answer("Вы отменили сделку.")
         try:
-            await bot.send_message(deal['buyer_id'], f"❌ <b>Продавец отменил сделку #{deal_id}.</b>\nЕсли вы уже оплатили, свяжитесь с продавцом для возврата средств.", parse_mode="HTML")
+            await bot.send_message(deal['buyer_id'], f"{E_CROSS} <b>Продавец отменил сделку #{deal_id}.</b>\nЕсли вы уже оплатили, свяжитесь с продавцом для возврата средств.", parse_mode="HTML")
         except: pass
     else:
         await callback.answer("Сделку нельзя отменить на этом этапе.", show_alert=True)
@@ -935,7 +971,7 @@ async def admin_cancel(callback: types.CallbackQuery, state: FSMContext):
 
 @dp.callback_query(F.data == "contact_admin")
 async def contact_admin(callback: types.CallbackQuery, state: FSMContext):
-    await callback.message.answer("Напишите ваше сообщение для продавца. Оно будет доставлено лично в чат.", reply_markup=get_nav_kb("cancel_deal"))
+    await callback.message.answer(f"{E_EDIT} Напишите ваше сообщение для продавца. Оно будет доставлено лично в чат.", reply_markup=get_nav_kb("cancel_deal"), parse_mode="HTML")
     await state.set_state(DealForm.chat_buyer)
     await callback.answer()
 
@@ -944,7 +980,7 @@ async def contact_buyer(callback: types.CallbackQuery, state: FSMContext):
     if callback.from_user.id != ADMIN_ID: return
     buyer_id = int(callback.data.split("_")[-1])
     await state.update_data(target_id=buyer_id)
-    await callback.message.answer("Напишите сообщение для покупателя. Оно будет отправлено ему в чат.")
+    await callback.message.answer(f"{E_EDIT} Напишите сообщение для покупателя. Оно будет отправлено ему в чат.", parse_mode="HTML")
     await state.set_state(DealForm.chat_admin)
     await callback.answer()
 
@@ -953,7 +989,7 @@ async def process_chat_buyer(message: types.Message, state: FSMContext):
     user_info = f"@{message.from_user.username}" if message.from_user.username else f"ID: {message.from_user.id}"
     try:
         await bot.forward_message(chat_id=ADMIN_ID, from_chat_id=message.chat.id, message_id=message.message_id)
-        await bot.send_message(ADMIN_ID, f"💬 Сообщение от клиента {user_info}")
+        await bot.send_message(ADMIN_ID, f"{E_EDIT} Сообщение от клиента {user_info}", parse_mode="HTML")
     except: pass
     await message.answer("Сообщение отправлено продавцу.")
     await state.clear()
@@ -964,7 +1000,7 @@ async def process_chat_admin(message: types.Message, state: FSMContext):
     target_id = data.get('target_id')
     if target_id:
         try:
-            await bot.send_message(target_id, f"💬 <b>Сообщение от продавца:</b>\n\n{message.text}", parse_mode="HTML")
+            await bot.send_message(target_id, f"{E_EDIT} <b>Сообщение от продавца:</b>\n\n{message.text}", parse_mode="HTML")
             await message.answer("Сообщение отправлено покупателю.")
         except:
             await message.answer("Не удалось отправить сообщение (возможно, пользователь заблокировал бота).")
@@ -974,7 +1010,7 @@ async def process_chat_admin(message: types.Message, state: FSMContext):
 async def process_report(message: types.Message, state: FSMContext):
     user_info = f"@{message.from_user.username}" if message.from_user.username else f"ID: {message.from_user.id}"
     admin_kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="💬 Ответить", callback_data=f"contact_{message.from_user.id}")],
+        [InlineKeyboardButton(text="Связаться", callback_data=f"contact_{message.from_user.id}", icon_custom_emoji_id="5879841310902324730")],
         [InlineKeyboardButton(text="🚫 Забанить", callback_data=f"ban_{message.from_user.id}")]
     ])
     
@@ -998,7 +1034,7 @@ async def delete_review(callback: types.CallbackQuery):
     if callback.from_user.id != ADMIN_ID: return
     review_id = int(callback.data.split("_")[-1])
     cursor.execute("DELETE FROM reviews WHERE id = %s", (review_id,))
-    await callback.message.edit_text(callback.message.text + "\n\n🗑 <b>Оценка удалена.</b>", parse_mode="HTML")
+    await callback.message.edit_text(callback.message.html_text + "\n\n🗑 <b>Оценка удалена.</b>", parse_mode="HTML")
     await callback.answer()
 
 @dp.callback_query(F.data.startswith("ban_"))
@@ -1006,7 +1042,7 @@ async def ban_user(callback: types.CallbackQuery):
     if callback.from_user.id != ADMIN_ID: return
     user_id = int(callback.data.split("_")[-1])
     cursor.execute("INSERT INTO banned_users (user_id) VALUES (%s) ON CONFLICT DO NOTHING", (user_id,))
-    await callback.message.edit_text(callback.message.text + "\n\n🚫 <b>Пользователь забанен.</b>", parse_mode="HTML")
+    await callback.message.edit_text(callback.message.html_text + "\n\n🚫 <b>Пользователь забанен.</b>", parse_mode="HTML")
     try:
         await bot.send_message(user_id, "🚫 Вы были заблокированы администратором за нарушение правил.")
     except: pass
@@ -1059,7 +1095,7 @@ async def handle_text_review(message: types.Message):
         user_info = f"@{message.from_user.username}" if message.from_user.username else f"ID: {message.from_user.id}"
         
         admin_kb = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="💬 Ответить", callback_data=f"contact_{message.from_user.id}")],
+            [InlineKeyboardButton(text="Связаться", callback_data=f"contact_{message.from_user.id}", icon_custom_emoji_id="5879841310902324730")],
             [InlineKeyboardButton(text="🚫 Забанить", callback_data=f"ban_{message.from_user.id}")]
         ])
         try:
