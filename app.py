@@ -56,6 +56,7 @@ E_CAT = '<tg-emoji emoji-id="5211202447233550636">🐱</tg-emoji>'
 E_ALFA = '<tg-emoji emoji-id="5469731002819581892">💳</tg-emoji>'
 E_HOME = '<tg-emoji emoji-id="6042137469204303531">🏠</tg-emoji>'
 E_REPORT = '<tg-emoji emoji-id="5323679617716863034">🚨</tg-emoji>'
+E_CHART = '<tg-emoji emoji-id="5994378914636500516">📈</tg-emoji>'
 # ===============================================
 
 # Список подарков
@@ -265,7 +266,7 @@ async def cmd_stats(message: types.Message):
         rev_count = cursor.fetchone()['c']
         cursor.execute("SELECT COUNT(*) AS c FROM deals")
         deal_count = cursor.fetchone()['c']
-        await message.answer(f"📊 <b>Статистика базы данных:</b>\n\nОценок: {rev_count}\nСделок: {deal_count}\n\nБаза данных: Подключена {E_CHECK}", parse_mode="HTML")
+        await message.answer(f"{E_CHART} <b>Статистика базы данных:</b>\n\nОценок: {rev_count}\nСделок: {deal_count}\n\nБаза данных: Подключена {E_CHECK}", parse_mode="HTML")
     except Exception as e:
         await message.answer(f"❌ <b>Ошибка базы данных:</b>\n<code>{e}</code>", parse_mode="HTML")
 
@@ -278,7 +279,7 @@ async def cmd_review(message: types.Message):
 
     text = (
         f"{E_LIKE} Пожалуйста, оставьте отзыв о нашей работе в канале!\n\n"
-        f"📊 <b>Средняя оценка:</b> {avg_rating} {E_STAR} (Всего оценок: {count})\n\n"
+        f"{E_CHART} <b>Средняя оценка:</b> {avg_rating} {E_STAR} (Всего оценок: {count})\n\n"
         f"Выберите оценку ниже:"
     )
 
