@@ -84,9 +84,9 @@ GIFTS = {
     "cup": {"name": "🏆 Кубок", "stars": 100},
     "ring": {"name": "💍 Кольцо", "stars": 100},
     "diamond": {"name": "💎 Бриллиант", "stars": 100},
-    # >>> НОВЫЙ ПОДАРОК: Мишка Большой 50⭐
+    # Мишка 50⭐ с премиум-эмодзи
     "bear50": {
-        "name": "Мишка Большой",
+        "name": "Мишка",
         "stars": 50,
         "emoji": "🧸",
         "emoji_id": "5289831405658878873",
@@ -212,17 +212,9 @@ class DealForm(StatesGroup):
 
 def calculate_price(stars: int, deal_type: str = 'balance', currency: str = 'UAH') -> int:
     if currency == 'UAH':
-        if deal_type == 'gift':
-            return int(stars * 0.75 + 0.5)
-        if stars < 100:
-            return int(stars * 0.8 + 0.5)
-        return int(stars * 0.75 + 0.5)
+        return int(stars * 0.8 + 0.5)
     elif currency == 'RUB':
-        if deal_type == 'gift':
-            return int(stars * 1.5 + 0.5)
-        if stars < 100:
-            return int(stars * 1.55 + 0.5)
-        return int(stars * 1.5 + 0.5)
+        return int(stars * 1.44 + 0.5)
     return 0
 
 
@@ -396,11 +388,9 @@ async def start(message: types.Message, state: FSMContext):
         f"Тут вы можете купить моментальные звёзды на баланс либо подарком.\n"
         f"{E_CHECK} Звёзды приходят моментально, всё абсолютно безопасно.\n\n"
         f"{E_MONEY} <b>Курс (UAH):</b>\n"
-        f"50-99 звёзд — 0.8 грн\n"
-        f"от 100 — 0.75 грн\n\n"
+        f"0.8 грн за звезду\n\n"
         f"{E_MONEY} <b>Курс (RUB):</b>\n"
-        f"50-99 звёзд — 1.55 руб\n"
-        f"от 100 — 1.5 руб\n\n"
+        f"1.44 руб за звезду\n\n"
         f"{E_PROFILE} Мой профиль: {MY_USERNAME}\n"
         f"{E_PROFILE} Отзывы: @otzfrosy\n\n"
         f"Если есть дополнительные вопросы, обращайтесь."
@@ -628,9 +618,9 @@ async def handle_anonymity(callback: types.CallbackQuery, state: FSMContext):
     await state.update_data(is_anonymous=is_anon)
 
     if is_anon:
-        text = "🕵️‍♂️ Понял, отправим со скрытым именем (анонимно)."
+        text = "🕵️‍♂️ Понял, имя отправителя будет скрыто (анонимно)."
     else:
-        text = "👤 Понял, получатель увидит, что подарок от вас."
+        text = "👤 Понял, имя отправителя не будет скрыто."
 
     await callback.message.answer(f"{text}\n\nВведи @username получателя подарков:", reply_markup=get_nav_kb("back_to_gifts"))
     await state.set_state(DealForm.waiting_recipient)
@@ -1180,7 +1170,7 @@ async def process_report(message: types.Message, state: FSMContext):
             reply_markup=admin_kb,
             parse_mode="HTML"
         )
-    except Exception as e:
+    except Exception:
         logging.exception("Error sending report")
 
     await message.answer("Спасибо за ваше обращение! Мы свяжемся с вами и решим вопрос в течение 1 часа.")
