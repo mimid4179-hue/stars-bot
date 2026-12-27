@@ -5,6 +5,7 @@ import datetime
 import os
 import random
 import json
+import logging
 from typing import Callable, Dict, Any, Awaitable
 from aiohttp import web
 from aiogram import Bot, Dispatcher, F, types, BaseMiddleware
@@ -12,6 +13,11 @@ from aiogram.filters import CommandStart, Command
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)s | %(name)s | %(message)s"
+)
 
 # ========== НАСТРОЙКИ ==========
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
@@ -39,7 +45,7 @@ DATABASE_URL = os.environ.get("DATABASE_URL")
 MY_USERNAME = "@frosyyy"
 REVIEWS_CHANNEL = "https://t.me/otzfrosy"
 
-# ========== ПРЕМИУМ ЭМОДЗИ (ВАШИ ID) ==========
+# ========== ПРЕМИУМ ЭМОДЗИ ==========
 E_STAR = '<tg-emoji emoji-id="5362002777675433441">⭐</tg-emoji>'
 E_PHOTO = '<tg-emoji emoji-id="6048896442058150625">📷</tg-emoji>'
 E_BACK = '<tg-emoji emoji-id="6039539366177541657">⬅️</tg-emoji>'
@@ -61,10 +67,9 @@ E_PHONE = '<tg-emoji emoji-id="5967591100532134862">☎️</tg-emoji>'
 E_WARNING = '<tg-emoji emoji-id="5364244918107650825">⚠️</tg-emoji>'
 E_HEART = '<tg-emoji emoji-id="5408865518029414781">❤️</tg-emoji>'
 
-# Два разных котика: для покупателя и для админа
 E_CAT_BUYER = '<tg-emoji emoji-id="5426982145350456085">🐱</tg-emoji>'
 E_CAT_ADMIN = '<tg-emoji emoji-id="5211202447233550636">🐱</tg-emoji>'
-# ===============================================
+# ===================================
 
 # Список подарков
 GIFTS = {
@@ -79,7 +84,7 @@ GIFTS = {
     "cup": {"name": "🏆 Кубок", "stars": 100},
     "ring": {"name": "💍 Кольцо", "stars": 100},
     "diamond": {"name": "💎 Бриллиант", "stars": 100},
-    # >>> NEW: Мишка Большой (50⭐) с премиум-эмодзи
+    # >>> НОВЫЙ ПОДАРОК: Мишка Большой 50⭐
     "bear50": {
         "name": "Мишка Большой",
         "stars": 50,
@@ -89,20 +94,55 @@ GIFTS = {
 }
 # ===============================
 
-# >>> NEW: хелпер для HTML-рендера названия подарка с премиум-эмодзи
 def gift_html_name(key: str) -> str:
     g = GIFTS[key]
     if g.get("emoji_id") and g.get("emoji"):
         return f'<tg-emoji emoji-id="{g["emoji_id"]}">{g["emoji"]}</tg-emoji> {g["name"]}'
     return g["name"]
-# <<< NEW
 
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
 
-conn = psycopg2.connect(DATABASE_URL)
-conn.autocommit = True
-cursor = conn.cursor(cursor_factory=DictCursor)
+
+class SafeCursor:
+    """Курсор PostgreSQL с автоматическим переподключением при обрыве."""
+    def __init__(self, dsn: str):
+        self.dsn = dsn
+        self.conn = None
+        self.cur = None
+        self._connect()
+
+    def _connect(self):
+        self.conn = psycopg2.connect(self.dsn)
+        self.conn.autocommit = True
+        self.cur = self.conn.cursor(cursor_factory=DictCursor)
+
+    def execute(self, query, params=None):
+        for attempt in range(2):
+            try:
+                if self.conn.closed:
+                    self._connect()
+                self.cur.execute(query, params)
+                return self.cur
+            except (psycopg2.OperationalError, psycopg2.InterfaceError):
+                try:
+                    self.conn.close()
+                except Exception:
+                    pass
+                self._connect()
+                if attempt == 1:
+                    raise
+            except Exception:
+                raise
+
+    def fetchone(self):
+        return self.cur.fetchone()
+
+    def fetchall(self):
+        return self.cur.fetchall()
+
+
+cursor = SafeCursor(DATABASE_URL)
 
 cursor.execute("""
 CREATE TABLE IF NOT EXISTS deals (
@@ -137,6 +177,7 @@ CREATE TABLE IF NOT EXISTS banned_users (
 )
 """)
 
+
 class BanMiddleware(BaseMiddleware):
     async def __call__(
         self,
@@ -151,8 +192,10 @@ class BanMiddleware(BaseMiddleware):
                 return
         return await handler(event, data)
 
+
 dp.message.middleware(BanMiddleware())
 dp.callback_query.middleware(BanMiddleware())
+
 
 class DealForm(StatesGroup):
     choosing_currency = State()
@@ -165,6 +208,7 @@ class DealForm(StatesGroup):
     waiting_report = State()
     chat_buyer = State()
     chat_admin = State()
+
 
 def calculate_price(stars: int, deal_type: str = 'balance', currency: str = 'UAH') -> int:
     if currency == 'UAH':
@@ -181,15 +225,18 @@ def calculate_price(stars: int, deal_type: str = 'balance', currency: str = 'UAH
         return int(stars * 1.5 + 0.5)
     return 0
 
+
 def get_deal(deal_id: int):
     cursor.execute("SELECT * FROM deals WHERE id = %s", (deal_id,))
     return cursor.fetchone()
+
 
 def update_deal_status(deal_id: int, status: str, receipt_file_id: str = None):
     if receipt_file_id:
         cursor.execute("UPDATE deals SET status = %s, receipt_file_id = %s WHERE id = %s", (status, receipt_file_id, deal_id))
     else:
         cursor.execute("UPDATE deals SET status = %s WHERE id = %s", (status, deal_id))
+
 
 async def close_expired_deal(deal_id: int, buyer_id: int):
     await asyncio.sleep(DEAL_TIMEOUT_MINUTES * 60)
@@ -198,10 +245,13 @@ async def close_expired_deal(deal_id: int, buyer_id: int):
         update_deal_status(deal_id, 'expired')
         try:
             await bot.send_message(buyer_id, f"{E_CROSS} Сделка #{deal_id} автоматически отменена, так как истекло время ({DEAL_TIMEOUT_MINUTES} мин).", parse_mode="HTML")
-        except: pass
+        except:
+            pass
         try:
             await bot.send_message(ADMIN_ID, f"⏰ Сделка #{deal_id} отменена по таймауту.")
-        except: pass
+        except:
+            pass
+
 
 def get_nav_kb(back_cb: str):
     return InlineKeyboardMarkup(inline_keyboard=[
@@ -211,12 +261,15 @@ def get_nav_kb(back_cb: str):
         ]
     ])
 
+
 # ==================== КОМАНДЫ ====================
 
 @dp.message(Command("bans"))
 async def cmd_bans(message: types.Message):
-    if message.from_user.id != ADMIN_ID: return
+    if message.from_user.id != ADMIN_ID:
+        return
     await show_bans_list(message)
+
 
 async def show_bans_list(message_or_callback):
     cursor.execute("SELECT user_id FROM banned_users")
@@ -244,20 +297,25 @@ async def show_bans_list(message_or_callback):
     else:
         await message_or_callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
 
+
 @dp.callback_query(F.data.startswith("unban_"))
 async def unban_user(callback: types.CallbackQuery):
-    if callback.from_user.id != ADMIN_ID: return
+    if callback.from_user.id != ADMIN_ID:
+        return
     user_id = int(callback.data.split("_")[-1])
     cursor.execute("DELETE FROM banned_users WHERE user_id = %s", (user_id,))
     await callback.answer(f"Пользователь {user_id} разбанен!", show_alert=True)
     try:
         await bot.send_message(user_id, f"{E_CHECK} Вы были разблокированы администратором. Вы снова можете пользоваться ботом.", parse_mode="HTML")
-    except: pass
+    except:
+        pass
     await show_bans_list(callback)
+
 
 @dp.message(Command("deals"))
 async def cmd_deals(message: types.Message):
-    if message.from_user.id != ADMIN_ID: return
+    if message.from_user.id != ADMIN_ID:
+        return
 
     cursor.execute("SELECT * FROM deals ORDER BY created_at DESC LIMIT 20")
     deals = cursor.fetchall()
@@ -280,9 +338,11 @@ async def cmd_deals(message: types.Message):
 
     await message.answer(text, parse_mode="HTML")
 
+
 @dp.message(Command("stats"))
 async def cmd_stats(message: types.Message):
-    if message.from_user.id != ADMIN_ID: return
+    if message.from_user.id != ADMIN_ID:
+        return
     try:
         cursor.execute("SELECT COUNT(*) AS c FROM reviews")
         rev_count = cursor.fetchone()['c']
@@ -291,6 +351,7 @@ async def cmd_stats(message: types.Message):
         await message.answer(f"{E_CHART} <b>Статистика базы данных:</b>\n\nОценок: {rev_count}\nСделок: {deal_count}\n\nБаза данных: Подключена {E_CHECK}", parse_mode="HTML")
     except Exception as e:
         await message.answer(f"❌ <b>Ошибка базы данных:</b>\n<code>{e}</code>", parse_mode="HTML")
+
 
 @dp.message(Command("review"))
 async def cmd_review(message: types.Message):
@@ -316,6 +377,7 @@ async def cmd_review(message: types.Message):
         [InlineKeyboardButton(text="Перейти в канал с отзывами", url=REVIEWS_CHANNEL, icon_custom_emoji_id="6041720006973067267")]
     ])
     await message.answer(text, reply_markup=kb, parse_mode="HTML")
+
 
 @dp.message(CommandStart())
 async def start(message: types.Message, state: FSMContext):
@@ -350,6 +412,7 @@ async def start(message: types.Message, state: FSMContext):
     ])
     await message.answer(text, reply_markup=kb, parse_mode="HTML")
 
+
 @dp.message(Command("buy"))
 async def cmd_buy(message: types.Message, state: FSMContext):
     if message.from_user.id == ADMIN_ID:
@@ -361,10 +424,12 @@ async def cmd_buy(message: types.Message, state: FSMContext):
         return
     await choose_currency(message, state)
 
+
 @dp.message(Command("chat"))
 async def cmd_chat(message: types.Message, state: FSMContext):
     await message.answer(f"{E_EDIT} Напишите ваше сообщение для продавца. Оно будет доставлено лично в чат.", parse_mode="HTML")
     await state.set_state(DealForm.chat_buyer)
+
 
 @dp.message(Command("report"))
 async def cmd_report(message: types.Message, state: FSMContext):
@@ -383,6 +448,7 @@ async def cancel_deal_cb(callback: types.CallbackQuery, state: FSMContext):
         await callback.message.answer(f"{E_CROSS} Действие отменено. Вы можете начать заново, нажав /start.", parse_mode="HTML")
     await callback.answer()
 
+
 async def choose_currency(message_or_callback, state: FSMContext):
     text = f"{E_MONEY} Выберите валюту для оплаты:"
     kb = InlineKeyboardMarkup(inline_keyboard=[
@@ -396,10 +462,12 @@ async def choose_currency(message_or_callback, state: FSMContext):
         await message_or_callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
     await state.set_state(DealForm.choosing_currency)
 
+
 @dp.callback_query(F.data == "choose_currency")
 async def cb_choose_currency(callback: types.CallbackQuery, state: FSMContext):
     await choose_currency(callback, state)
     await callback.answer()
+
 
 @dp.callback_query(F.data.startswith("curr_"))
 async def handle_currency_choice(callback: types.CallbackQuery, state: FSMContext):
@@ -408,10 +476,12 @@ async def handle_currency_choice(callback: types.CallbackQuery, state: FSMContex
     await choose_type(callback, state)
     await callback.answer()
 
+
 @dp.callback_query(F.data == "back_to_currency")
 async def back_to_currency(callback: types.CallbackQuery, state: FSMContext):
     await choose_currency(callback, state)
     await callback.answer()
+
 
 async def choose_type(message_or_callback, state: FSMContext):
     data = await state.get_data()
@@ -436,10 +506,12 @@ async def choose_type(message_or_callback, state: FSMContext):
         await message_or_callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
     await state.set_state(DealForm.choosing_type)
 
+
 @dp.callback_query(F.data == "back_to_type")
 async def back_to_type(callback: types.CallbackQuery, state: FSMContext):
     await choose_type(callback, state)
     await callback.answer()
+
 
 @dp.callback_query(F.data == "type_balance")
 async def type_balance(callback: types.CallbackQuery, state: FSMContext):
@@ -448,11 +520,13 @@ async def type_balance(callback: types.CallbackQuery, state: FSMContext):
     await state.set_state(DealForm.waiting_stars)
     await callback.answer()
 
+
 @dp.callback_query(F.data == "type_gift")
 async def type_gift(callback: types.CallbackQuery, state: FSMContext):
     await state.update_data(deal_type='gift', selected_gifts=[])
     await show_gift_menu(callback.message, state)
     await callback.answer()
+
 
 async def show_gift_menu(message: types.Message, state: FSMContext):
     data = await state.get_data()
@@ -470,7 +544,6 @@ async def show_gift_menu(message: types.Message, state: FSMContext):
     row = []
     for key, gift in GIFTS.items():
         mark = "✅ " if key in selected else ""
-        # >>> NEW: премиум-иконка на кнопке, если у подарка задан emoji_id
         btn_kwargs = {
             "text": f"{mark}{gift['name']} ({gift['stars']})",
             "callback_data": f"gift_{key}",
@@ -478,7 +551,6 @@ async def show_gift_menu(message: types.Message, state: FSMContext):
         if gift.get("emoji_id"):
             btn_kwargs["icon_custom_emoji_id"] = gift["emoji_id"]
         row.append(InlineKeyboardButton(**btn_kwargs))
-        # <<< NEW
         if len(row) == 2:
             buttons.append(row)
             row = []
@@ -503,10 +575,12 @@ async def show_gift_menu(message: types.Message, state: FSMContext):
         await message.edit_text(text, reply_markup=kb, parse_mode="HTML")
     await state.set_state(DealForm.choosing_gifts)
 
+
 @dp.callback_query(F.data == "back_to_gifts")
 async def back_to_gifts(callback: types.CallbackQuery, state: FSMContext):
     await show_gift_menu(callback.message, state)
     await callback.answer()
+
 
 @dp.callback_query(F.data.startswith("gift_"))
 async def handle_gift_choice(callback: types.CallbackQuery, state: FSMContext):
@@ -547,6 +621,7 @@ async def handle_gift_choice(callback: types.CallbackQuery, state: FSMContext):
     await show_gift_menu(callback.message, state)
     await callback.answer()
 
+
 @dp.callback_query(F.data.startswith("anon_"))
 async def handle_anonymity(callback: types.CallbackQuery, state: FSMContext):
     is_anon = callback.data == "anon_yes"
@@ -561,11 +636,13 @@ async def handle_anonymity(callback: types.CallbackQuery, state: FSMContext):
     await state.set_state(DealForm.waiting_recipient)
     await callback.answer()
 
+
 @dp.callback_query(F.data == "back_to_stars")
 async def back_to_stars(callback: types.CallbackQuery, state: FSMContext):
     await callback.message.answer("Введи количество звёзд (минимум 50):", reply_markup=get_nav_kb("back_to_type"))
     await state.set_state(DealForm.waiting_stars)
     await callback.answer()
+
 
 @dp.message(DealForm.waiting_stars)
 async def process_stars(message: types.Message, state: FSMContext):
@@ -582,6 +659,7 @@ async def process_stars(message: types.Message, state: FSMContext):
         await state.set_state(DealForm.waiting_recipient)
     except ValueError:
         await message.answer("Введи число (только цифры):", reply_markup=get_nav_kb("back_to_type"))
+
 
 @dp.message(DealForm.waiting_recipient)
 async def process_recipient(message: types.Message, state: FSMContext):
@@ -621,18 +699,19 @@ async def process_recipient(message: types.Message, state: FSMContext):
             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'pending', %s, %s, 0, %s)
         """, (deal_id, message.from_user.id, message.from_user.username or "нет", deal_type, gift_items_str, is_anonymous, stars, recipient, price, now.isoformat(), expires.isoformat(), currency))
     except Exception as e:
-        print(f"DB ERROR: {e}")
+        logging.exception("DB ERROR in process_recipient")
         await message.answer("❌ Произошла ошибка при создании сделки.")
-        await bot.send_message(ADMIN_ID, f"🚨 <b>Ошибка Базы Данных:</b>\n<code>{str(e)}</code>", parse_mode="HTML")
+        try:
+            await bot.send_message(ADMIN_ID, f"🚨 <b>Ошибка Базы Данных:</b>\n<code>{str(e)}</code>", parse_mode="HTML")
+        except:
+            pass
         await state.clear()
         return
 
     type_text = f"{E_GIFT} Подарком" if deal_type == 'gift' else f"{E_STAR} На баланс"
     gift_text = ""
     if deal_type == 'gift':
-        # >>> NEW: HTML-рендер с премиум-эмодзи
         gift_names = [gift_html_name(k) for k in selected_gifts]
-        # <<< NEW
         anon_text = " (Анонимно 🕵️‍♂️)" if is_anonymous else ""
         gift_text = f"\nПодарки: {', '.join(gift_names)}{anon_text}"
 
@@ -673,14 +752,17 @@ async def process_recipient(message: types.Message, state: FSMContext):
     asyncio.create_task(close_expired_deal(deal_id, message.from_user.id))
     await state.clear()
 
+
 @dp.callback_query(F.data.startswith("accept_"))
 async def admin_accept(callback: types.CallbackQuery):
     if callback.from_user.id != ADMIN_ID:
-        await callback.answer("Нет доступа", show_alert=True); return
+        await callback.answer("Нет доступа", show_alert=True)
+        return
     deal_id = int(callback.data.split("_")[1])
     deal = get_deal(deal_id)
     if not deal or deal['status'] != 'pending':
-        await callback.answer("Сделка неактивна", show_alert=True); return
+        await callback.answer("Сделка неактивна", show_alert=True)
+        return
 
     update_deal_status(deal_id, 'accepted')
     currency = deal.get('currency', 'UAH')
@@ -690,9 +772,7 @@ async def admin_accept(callback: types.CallbackQuery):
     gift_text = ""
     if deal['deal_type'] == 'gift' and deal['gift_items']:
         selected = json.loads(deal['gift_items'])
-        # >>> NEW: HTML-рендер с премиум-эмодзи
         gift_names = [gift_html_name(k) for k in selected]
-        # <<< NEW
         anon_text = " (Анонимно 🕵️‍♂️)" if deal['is_anonymous'] else ""
         gift_text = f"\nПодарки: {', '.join(gift_names)}{anon_text}"
 
@@ -751,29 +831,36 @@ async def admin_accept(callback: types.CallbackQuery):
             parse_mode="HTML"
         )
 
-    await callback.message.edit_text(callback.message.html_text + f"\n\n{E_CHECK} Ты принял сделку.", parse_mode="HTML")
+    base_text = callback.message.html_text or ""
+    await callback.message.edit_text(base_text + f"\n\n{E_CHECK} Ты принял сделку.", parse_mode="HTML")
     await callback.answer()
+
 
 @dp.callback_query(F.data.startswith("decline_"))
 async def admin_decline(callback: types.CallbackQuery):
     if callback.from_user.id != ADMIN_ID:
-        await callback.answer("Нет доступа", show_alert=True); return
+        await callback.answer("Нет доступа", show_alert=True)
+        return
     deal_id = int(callback.data.split("_")[1])
     deal = get_deal(deal_id)
     if not deal or deal['status'] != 'pending':
-        await callback.answer("Сделка неактивна", show_alert=True); return
+        await callback.answer("Сделка неактивна", show_alert=True)
+        return
 
     update_deal_status(deal_id, 'declined')
     await bot.send_message(deal['buyer_id'], f"{E_CROSS} Сделка #{deal_id} отклонена. Попробуй позже.", parse_mode="HTML")
-    await callback.message.edit_text(callback.message.html_text + f"\n\n{E_BAN} Ты отклонил сделку.", parse_mode="HTML")
+    base_text = callback.message.html_text or ""
+    await callback.message.edit_text(base_text + f"\n\n{E_BAN} Ты отклонил сделку.", parse_mode="HTML")
     await callback.answer()
+
 
 @dp.callback_query(F.data.startswith("paid_"))
 async def buyer_paid(callback: types.CallbackQuery, state: FSMContext):
     deal_id = int(callback.data.split("_")[1])
     deal = get_deal(deal_id)
     if not deal or deal['status'] != 'accepted':
-        await callback.answer("Сделка не ждёт оплаты", show_alert=True); return
+        await callback.answer("Сделка не ждёт оплаты", show_alert=True)
+        return
     await state.update_data(deal_id=deal_id)
 
     text = (
@@ -786,12 +873,15 @@ async def buyer_paid(callback: types.CallbackQuery, state: FSMContext):
     await state.set_state(DealForm.waiting_receipt)
     await callback.answer()
 
+
 @dp.message(DealForm.waiting_receipt, F.photo | F.document)
 async def process_receipt(message: types.Message, state: FSMContext):
     data = await state.get_data()
     deal_id = data.get('deal_id')
     if not deal_id:
-        await message.answer("Ошибка."); await state.clear(); return
+        await message.answer("Ошибка.")
+        await state.clear()
+        return
 
     is_document = False
     if message.photo:
@@ -827,9 +917,7 @@ async def process_receipt(message: types.Message, state: FSMContext):
     gift_text = ""
     if deal['deal_type'] == 'gift' and deal['gift_items']:
         selected = json.loads(deal['gift_items'])
-        # >>> NEW: HTML-рендер с премиум-эмодзи
         gift_names = [gift_html_name(k) for k in selected]
-        # <<< NEW
         anon_text = " (Анонимно 🕵️‍♂️)" if deal['is_anonymous'] else ""
         gift_text = f"\nПодарки: {', '.join(gift_names)}{anon_text}"
 
@@ -858,16 +946,20 @@ async def process_receipt(message: types.Message, state: FSMContext):
 
     await state.clear()
 
+
 @dp.callback_query(F.data.startswith("sendscreen_"))
 async def send_screen_to_buyer(callback: types.CallbackQuery, state: FSMContext):
-    if callback.from_user.id != ADMIN_ID: return
+    if callback.from_user.id != ADMIN_ID:
+        return
     deal_id = int(callback.data.split("_")[1])
     deal = get_deal(deal_id)
-    if not deal: return
+    if not deal:
+        return
     await state.update_data(send_screen_deal_id=deal_id)
     await callback.message.answer("Отправьте скриншот или фото, которое нужно переслать покупателю:")
     await state.set_state("waiting_admin_screenshot")
     await callback.answer()
+
 
 @dp.message(F.photo, F.from_user.id == ADMIN_ID)
 async def admin_send_screenshot(message: types.Message, state: FSMContext):
@@ -885,14 +977,17 @@ async def admin_send_screenshot(message: types.Message, state: FSMContext):
         await state.clear()
         return
 
+
 @dp.callback_query(F.data.startswith("complete_"))
 async def admin_complete(callback: types.CallbackQuery):
     if callback.from_user.id != ADMIN_ID:
-        await callback.answer("Нет доступа", show_alert=True); return
+        await callback.answer("Нет доступа", show_alert=True)
+        return
     deal_id = int(callback.data.split("_")[1])
     deal = get_deal(deal_id)
     if not deal or deal['status'] != 'paid':
-        await callback.answer("Сделка не в статусе 'оплачено'", show_alert=True); return
+        await callback.answer("Сделка не в статусе 'оплачено'", show_alert=True)
+        return
 
     cursor.execute("UPDATE deals SET status = 'completed', awaiting_review = 1 WHERE id = %s", (deal_id,))
 
@@ -904,8 +999,17 @@ async def admin_complete(callback: types.CallbackQuery):
         f"Пример: <code>{MY_USERNAME} не скам</code>",
         parse_mode="HTML"
     )
-    await callback.message.edit_caption(callback.message.html_caption + f"\n\n{E_CHECK} Завершено.", parse_mode="HTML")
+
+    base_caption = callback.message.html_caption or callback.message.html_text or ""
+    try:
+        await callback.message.edit_caption(caption=base_caption + f"\n\n{E_CHECK} Завершено.", parse_mode="HTML")
+    except Exception:
+        try:
+            await callback.message.edit_text(base_caption + f"\n\n{E_CHECK} Завершено.", parse_mode="HTML")
+        except Exception:
+            pass
     await callback.answer()
+
 
 @dp.callback_query(F.data.startswith("buyer_cancel_"))
 async def buyer_cancel(callback: types.CallbackQuery, state: FSMContext):
@@ -913,9 +1017,10 @@ async def buyer_cancel(callback: types.CallbackQuery, state: FSMContext):
     deal = get_deal(deal_id)
     if deal and deal['status'] in ('pending', 'accepted', 'paid'):
         update_deal_status(deal_id, 'cancelled')
+        base_text = callback.message.html_text or ""
         try:
             await callback.message.edit_text(
-                callback.message.html_text + f"\n\n{E_CROSS} Вы отменили сделку.",
+                base_text + f"\n\n{E_CROSS} Вы отменили сделку.",
                 reply_markup=None,
                 parse_mode="HTML"
             )
@@ -926,6 +1031,7 @@ async def buyer_cancel(callback: types.CallbackQuery, state: FSMContext):
         await callback.answer("Сделку нельзя отменить на этом этапе.", show_alert=True)
     await callback.answer()
 
+
 @dp.callback_query(F.data.startswith("wrong_bank_cancel_"))
 async def wrong_bank_cancel(callback: types.CallbackQuery, state: FSMContext):
     deal_id = int(callback.data.split("_")[-1])
@@ -934,8 +1040,9 @@ async def wrong_bank_cancel(callback: types.CallbackQuery, state: FSMContext):
     if deal and deal['status'] in ('pending', 'accepted', 'paid'):
         update_deal_status(deal_id, 'cancelled')
 
+        base_text = callback.message.html_text or ""
         cancel_msg = (
-            callback.message.html_text +
+            base_text +
             f"\n\n{E_CROSS} <b>Вы отменили сделку из-за выбора неверного банка.</b>\n"
             "Помните: средства, отправленные на реквизиты другого банка, не возвращаются."
         )
@@ -954,17 +1061,20 @@ async def wrong_bank_cancel(callback: types.CallbackQuery, state: FSMContext):
         await callback.answer("Сделку нельзя отменить на этом этапе.", show_alert=True)
     await callback.answer()
 
+
 @dp.callback_query(F.data.startswith("admin_wrong_bank_cancel_"))
 async def admin_wrong_bank_cancel(callback: types.CallbackQuery, state: FSMContext):
-    if callback.from_user.id != ADMIN_ID: return
+    if callback.from_user.id != ADMIN_ID:
+        return
     deal_id = int(callback.data.split("_")[-1])
     deal = get_deal(deal_id)
 
     if deal and deal['status'] in ('pending', 'accepted', 'paid'):
         update_deal_status(deal_id, 'cancelled')
+        base_text = callback.message.html_text or ""
         try:
             await callback.message.edit_text(
-                callback.message.html_text + f"\n\n{E_CROSS} Вы отменили сделку (Покупатель ошибся банком).",
+                base_text + f"\n\n{E_CROSS} Вы отменили сделку (Покупатель ошибся банком).",
                 parse_mode="HTML"
             )
         except:
@@ -978,31 +1088,37 @@ async def admin_wrong_bank_cancel(callback: types.CallbackQuery, state: FSMConte
                 "⚠️ Помните: средства, отправленные не на тот банк, не возвращаются.",
                 parse_mode="HTML"
             )
-        except: pass
+        except:
+            pass
     else:
         await callback.answer("Сделку нельзя отменить на этом этапе.", show_alert=True)
     await callback.answer()
 
+
 @dp.callback_query(F.data.startswith("admin_cancel_"))
 async def admin_cancel(callback: types.CallbackQuery, state: FSMContext):
-    if callback.from_user.id != ADMIN_ID: return
+    if callback.from_user.id != ADMIN_ID:
+        return
     deal_id = int(callback.data.split("_")[-1])
     deal = get_deal(deal_id)
     if deal and deal['status'] in ('pending', 'accepted', 'paid'):
         update_deal_status(deal_id, 'cancelled')
+        base_text = callback.message.html_text or ""
         try:
             await callback.message.edit_text(
-                callback.message.html_text + f"\n\n{E_CROSS} Вы отменили сделку.",
+                base_text + f"\n\n{E_CROSS} Вы отменили сделку.",
                 parse_mode="HTML"
             )
         except:
             await callback.message.answer("Вы отменили сделку.")
         try:
             await bot.send_message(deal['buyer_id'], f"{E_CROSS} <b>Продавец отменил сделку #{deal_id}.</b>\nЕсли вы уже оплатили, свяжитесь с продавцом для возврата средств.", parse_mode="HTML")
-        except: pass
+        except:
+            pass
     else:
         await callback.answer("Сделку нельзя отменить на этом этапе.", show_alert=True)
     await callback.answer()
+
 
 @dp.callback_query(F.data == "contact_admin")
 async def contact_admin(callback: types.CallbackQuery, state: FSMContext):
@@ -1010,14 +1126,17 @@ async def contact_admin(callback: types.CallbackQuery, state: FSMContext):
     await state.set_state(DealForm.chat_buyer)
     await callback.answer()
 
+
 @dp.callback_query(F.data.startswith("contact_"))
 async def contact_buyer(callback: types.CallbackQuery, state: FSMContext):
-    if callback.from_user.id != ADMIN_ID: return
+    if callback.from_user.id != ADMIN_ID:
+        return
     buyer_id = int(callback.data.split("_")[-1])
     await state.update_data(target_id=buyer_id)
     await callback.message.answer(f"{E_EDIT} Напишите сообщение для покупателя. Оно будет отправлено ему в чат.", parse_mode="HTML")
     await state.set_state(DealForm.chat_admin)
     await callback.answer()
+
 
 @dp.message(DealForm.chat_buyer)
 async def process_chat_buyer(message: types.Message, state: FSMContext):
@@ -1025,9 +1144,11 @@ async def process_chat_buyer(message: types.Message, state: FSMContext):
     try:
         await bot.forward_message(chat_id=ADMIN_ID, from_chat_id=message.chat.id, message_id=message.message_id)
         await bot.send_message(ADMIN_ID, f"{E_EDIT} Сообщение от клиента {user_info}", parse_mode="HTML")
-    except: pass
+    except:
+        pass
     await message.answer("Сообщение отправлено продавцу.")
     await state.clear()
+
 
 @dp.message(DealForm.chat_admin)
 async def process_chat_admin(message: types.Message, state: FSMContext):
@@ -1040,6 +1161,7 @@ async def process_chat_admin(message: types.Message, state: FSMContext):
         except:
             await message.answer("Не удалось отправить сообщение (возможно, пользователь заблокировал бота).")
     await state.clear()
+
 
 @dp.message(DealForm.waiting_report, F.text, ~F.text.startswith('/'))
 async def process_report(message: types.Message, state: FSMContext):
@@ -1059,29 +1181,37 @@ async def process_report(message: types.Message, state: FSMContext):
             parse_mode="HTML"
         )
     except Exception as e:
-        print(f"Error sending report: {e}")
+        logging.exception("Error sending report")
 
     await message.answer("Спасибо за ваше обращение! Мы свяжемся с вами и решим вопрос в течение 1 часа.")
     await state.clear()
 
+
 @dp.callback_query(F.data.startswith("delrev_"))
 async def delete_review(callback: types.CallbackQuery):
-    if callback.from_user.id != ADMIN_ID: return
+    if callback.from_user.id != ADMIN_ID:
+        return
     review_id = int(callback.data.split("_")[-1])
     cursor.execute("DELETE FROM reviews WHERE id = %s", (review_id,))
-    await callback.message.edit_text(callback.message.html_text + "\n\n🗑 <b>Оценка удалена.</b>", parse_mode="HTML")
+    base_text = callback.message.html_text or ""
+    await callback.message.edit_text(base_text + "\n\n🗑 <b>Оценка удалена.</b>", parse_mode="HTML")
     await callback.answer()
+
 
 @dp.callback_query(F.data.startswith("ban_"))
 async def ban_user(callback: types.CallbackQuery):
-    if callback.from_user.id != ADMIN_ID: return
+    if callback.from_user.id != ADMIN_ID:
+        return
     user_id = int(callback.data.split("_")[-1])
     cursor.execute("INSERT INTO banned_users (user_id) VALUES (%s) ON CONFLICT DO NOTHING", (user_id,))
-    await callback.message.edit_text(callback.message.html_text + f"\n\n{E_BAN} <b>Пользователь забанен.</b>", parse_mode="HTML")
+    base_text = callback.message.html_text or ""
+    await callback.message.edit_text(base_text + f"\n\n{E_BAN} <b>Пользователь забанен.</b>", parse_mode="HTML")
     try:
         await bot.send_message(user_id, f"{E_BAN} Вы были заблокированы администратором за нарушение правил.", parse_mode="HTML")
-    except: pass
+    except:
+        pass
     await callback.answer()
+
 
 @dp.callback_query(F.data.startswith("rate_"))
 async def process_rating(callback: types.CallbackQuery):
@@ -1098,7 +1228,8 @@ async def process_rating(callback: types.CallbackQuery):
 
     try:
         await callback.message.edit_reply_markup(reply_markup=None)
-    except: pass
+    except:
+        pass
 
     await callback.answer("Спасибо за ваш отзыв! ⭐", show_alert=True)
 
@@ -1109,18 +1240,22 @@ async def process_rating(callback: types.CallbackQuery):
     ])
     try:
         await bot.send_message(ADMIN_ID, f"{E_STAR} Новая оценка от {user_info}: {rating} звёзд!", reply_markup=admin_kb, parse_mode="HTML")
-    except: pass
+    except:
+        pass
+
 
 @dp.callback_query(F.data == "show_reviews")
 async def show_reviews(callback: types.CallbackQuery):
     await cmd_review(callback.message)
     await callback.answer()
 
+
 # ==================== ЛОВИМ ВСЁ ОСТАЛЬНОЕ ====================
 
 @dp.message(F.text)
 async def handle_text_review(message: types.Message):
-    if message.text.startswith('/'): return
+    if message.text.startswith('/'):
+        return
 
     cursor.execute("SELECT id FROM deals WHERE buyer_id = %s AND awaiting_review = 1 ORDER BY id DESC LIMIT 1", (message.from_user.id,))
     deal = cursor.fetchone()
@@ -1142,16 +1277,27 @@ async def handle_text_review(message: types.Message):
                 reply_markup=admin_kb,
                 parse_mode="HTML"
             )
-        except Exception as e:
-            print(f"Error sending review: {e}")
+        except Exception:
+            logging.exception("Error sending review")
 
         cursor.execute("UPDATE deals SET awaiting_review = 0 WHERE id = %s", (deal_id,))
 
         await message.answer(f"Спасибо за ваш отзыв! {E_HEART}", parse_mode="HTML")
         return
 
+
+@dp.errors()
+async def on_error(event, exception):
+    logging.exception(f"Ошибка в хендлере: {exception}")
+    try:
+        await bot.send_message(ADMIN_ID, f"⚠️ Ошибка в боте:\n<code>{exception}</code>", parse_mode="HTML")
+    except:
+        pass
+
+
 async def handle(request):
     return web.Response(text="Bot is running!")
+
 
 async def main():
     app = web.Application()
@@ -1175,6 +1321,7 @@ async def main():
 
     print("Бот запущен...")
     await dp.start_polling(bot)
+
 
 if __name__ == "__main__":
     asyncio.run(main())
