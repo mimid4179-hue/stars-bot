@@ -118,6 +118,50 @@ def get_premium_months(deal) -> int:
         pass
     return 0
 
+def build_receipt_caption(deal) -> str:
+    """Собирает подпись чека для админа с сохранением всех премиум-эмодзи."""
+    currency = deal.get('currency', 'UAH')
+    curr_symbol = "грн" if currency == 'UAH' else "руб"
+    admin_instruction = ""
+    gift_text = ""
+
+    if deal['deal_type'] == 'premium':
+        months = get_premium_months(deal)
+        deal_type_text = f"{E_PREM} Telegram Premium ({months} мес)"
+    elif deal['deal_type'] == 'gift':
+        deal_type_text = f"{E_GIFT} Подарком"
+        if deal['gift_items']:
+            selected = json.loads(deal['gift_items'])
+            gift_names = [gift_html_name(k) for k in selected]
+            anon_text = " (Анонимно 🕵️‍♂️)" if deal['is_anonymous'] else ""
+            gift_text = f"\nПодарки: {', '.join(gift_names)}{anon_text}"
+        if deal['is_anonymous']:
+            admin_instruction = "\n❗️ При отправке ВКЛЮЧИТЬ 'Скрыть имя'"
+        else:
+            admin_instruction = f"\n❗️ Отправить БЕЗ скрытия имени (от @{deal['buyer_username']})"
+    else:
+        deal_type_text = f"{E_STAR} На баланс"
+
+    price_display = int(deal['price_uah'])
+
+    if deal['deal_type'] == 'premium':
+        return (
+            f"{E_COIN} Чек по сделке #{deal['id']} ({currency})\n"
+            f"Тип: {deal_type_text}\n"
+            f"Получатель: @{deal['recipient_username']}\n"
+            f"Сумма: {price_display} {curr_symbol}\n\n"
+            f"Проверь оплату и отправь Telegram Premium подарком."
+        )
+    else:
+        return (
+            f"{E_COIN} Чек по сделке #{deal['id']} ({currency})\n"
+            f"Тип: {deal_type_text}{gift_text}{admin_instruction}\n"
+            f"Звёзд: {deal['stars_amount']} {E_STAR}\n"
+            f"Получатель: @{deal['recipient_username']}\n"
+            f"Сумма: {price_display} {curr_symbol}\n\n"
+            f"Проверь оплату и отправь звёзды через Fragment."
+        )
+
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
 
@@ -410,7 +454,8 @@ async def start(message: types.Message, state: FSMContext):
     text = (
         f"Здравствуйте!\n\n"
         f"Тут вы можете купить моментальные звёзды на баланс либо подарком.\n"
-        f"{E_CHECK} Звёзды приходят моментально, всё абсолютно безопасно.\n\n"
+        f"Звёзды приходят моментально, всё абсолютно безопасно.\n"
+        f"{E_PREM} Также вы можете купить Telegram Premium (3, 6 или 12 месяцев).\n\n"
         f"{E_MONEY} <b>Курс (UAH):</b>\n"
         f"0.8 грн за звезду\n\n"
         f"{E_MONEY} <b>Курс (RUB):</b>\n"
@@ -1063,48 +1108,7 @@ async def process_receipt(message: types.Message, state: FSMContext):
         admin_buttons.append([InlineKeyboardButton(text="Отменить (Ошибся банком)", callback_data=f"admin_wrong_bank_cancel_{deal_id}", icon_custom_emoji_id="5985346521103604145")])
 
     admin_kb = InlineKeyboardMarkup(inline_keyboard=admin_buttons)
-
-    curr_symbol = "грн" if currency == 'UAH' else "руб"
-
-    admin_instruction = ""
-    gift_text = ""
-
-    if deal['deal_type'] == 'premium':
-        months = get_premium_months(deal)
-        deal_type_text = f"{E_PREM} Telegram Premium ({months} мес)"
-    elif deal['deal_type'] == 'gift':
-        deal_type_text = f"{E_GIFT} Подарком"
-        if deal['gift_items']:
-            selected = json.loads(deal['gift_items'])
-            gift_names = [gift_html_name(k) for k in selected]
-            anon_text = " (Анонимно 🕵️‍♂️)" if deal['is_anonymous'] else ""
-            gift_text = f"\nПодарки: {', '.join(gift_names)}{anon_text}"
-        if deal['is_anonymous']:
-            admin_instruction = "\n❗️ При отправке ВКЛЮЧИТЬ 'Скрыть имя'"
-        else:
-            admin_instruction = f"\n❗️ Отправить БЕЗ скрытия имени (от @{deal['buyer_username']})"
-    else:
-        deal_type_text = f"{E_STAR} На баланс"
-
-    price_display = int(deal['price_uah'])
-
-    if deal['deal_type'] == 'premium':
-        caption_text = (
-            f"{E_COIN} Чек по сделке #{deal_id} ({currency})\n"
-            f"Тип: {deal_type_text}\n"
-            f"Получатель: @{deal['recipient_username']}\n"
-            f"Сумма: {price_display} {curr_symbol}\n\n"
-            f"Проверь оплату и отправь Telegram Premium подарком."
-        )
-    else:
-        caption_text = (
-            f"{E_COIN} Чек по сделке #{deal_id} ({currency})\n"
-            f"Тип: {deal_type_text}{gift_text}{admin_instruction}\n"
-            f"Звёзд: {deal['stars_amount']} {E_STAR}\n"
-            f"Получатель: @{deal['recipient_username']}\n"
-            f"Сумма: {price_display} {curr_symbol}\n\n"
-            f"Проверь оплату и отправь звёзды через Fragment."
-        )
+    caption_text = build_receipt_caption(deal)
 
     if is_document:
         await bot.send_document(ADMIN_ID, document=file_id, caption=caption_text, reply_markup=admin_kb, parse_mode="HTML")
@@ -1190,18 +1194,18 @@ async def admin_complete(callback: types.CallbackQuery):
     except Exception:
         await bot.send_message(ADMIN_ID, seller_confirm_text, parse_mode="HTML")
 
+    # Генерируем подпись заново, чтобы не потерять премиум-эмодзи
+    final_caption = build_receipt_caption(deal) + f"\n\n{E_CHECK} Завершено."
     try:
         if callback.message.caption is not None:
-            base_caption = getattr(callback.message, "html_caption", None) or callback.message.caption or ""
             await callback.message.edit_caption(
-                caption=base_caption + f"\n\n{E_CHECK} Завершено.",
+                caption=final_caption,
                 reply_markup=None,
                 parse_mode="HTML"
             )
         elif callback.message.text is not None:
-            base_text = getattr(callback.message, "html_text", None) or callback.message.text or ""
             await callback.message.edit_text(
-                text=base_text + f"\n\n{E_CHECK} Завершено.",
+                text=final_caption,
                 reply_markup=None,
                 parse_mode="HTML"
             )
