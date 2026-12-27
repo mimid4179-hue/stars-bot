@@ -821,7 +821,7 @@ async def admin_accept(callback: types.CallbackQuery):
             parse_mode="HTML"
         )
 
-    base_text = callback.message.html_text or ""
+    base_text = callback.message.html_text or callback.message.text or ""
     await callback.message.edit_text(base_text + f"\n\n{E_CHECK} Ты принял сделку.", parse_mode="HTML")
     await callback.answer()
 
@@ -839,7 +839,7 @@ async def admin_decline(callback: types.CallbackQuery):
 
     update_deal_status(deal_id, 'declined')
     await bot.send_message(deal['buyer_id'], f"{E_CROSS} Сделка #{deal_id} отклонена. Попробуй позже.", parse_mode="HTML")
-    base_text = callback.message.html_text or ""
+    base_text = callback.message.html_text or callback.message.text or ""
     await callback.message.edit_text(base_text + f"\n\n{E_BAN} Ты отклонил сделку.", parse_mode="HTML")
     await callback.answer()
 
@@ -975,7 +975,13 @@ async def admin_complete(callback: types.CallbackQuery):
         return
     deal_id = int(callback.data.split("_")[1])
     deal = get_deal(deal_id)
-    if not deal or deal['status'] != 'paid':
+    if not deal:
+        await callback.answer("Сделка не найдена", show_alert=True)
+        return
+    if deal['status'] == 'completed':
+        await callback.answer("Сделка уже завершена ✅", show_alert=True)
+        return
+    if deal['status'] != 'paid':
         await callback.answer("Сделка не в статусе 'оплачено'", show_alert=True)
         return
 
@@ -990,15 +996,38 @@ async def admin_complete(callback: types.CallbackQuery):
         parse_mode="HTML"
     )
 
-    base_caption = callback.message.html_caption or callback.message.html_text or ""
+    # Явное подтверждение продавцу (как у покупателя)
+    seller_confirm_text = f"{E_CHECK} Сделка #{deal_id} завершена! Звёзды успешно отправлены на @{deal['recipient_username']}."
     try:
-        await callback.message.edit_caption(caption=base_caption + f"\n\n{E_CHECK} Завершено.", parse_mode="HTML")
+        await bot.send_message(
+            ADMIN_ID,
+            seller_confirm_text,
+            reply_to_message_id=callback.message.message_id,
+            parse_mode="HTML"
+        )
     except Exception:
-        try:
-            await callback.message.edit_text(base_caption + f"\n\n{E_CHECK} Завершено.", parse_mode="HTML")
-        except Exception:
-            pass
-    await callback.answer()
+        await bot.send_message(ADMIN_ID, seller_confirm_text, parse_mode="HTML")
+
+    # Редактируем сообщение с чеком: убираем кнопки и дописываем статус
+    try:
+        if callback.message.caption is not None:
+            base_caption = getattr(callback.message, "html_caption", None) or callback.message.caption or ""
+            await callback.message.edit_caption(
+                caption=base_caption + f"\n\n{E_CHECK} Завершено.",
+                reply_markup=None,
+                parse_mode="HTML"
+            )
+        elif callback.message.text is not None:
+            base_text = getattr(callback.message, "html_text", None) or callback.message.text or ""
+            await callback.message.edit_text(
+                text=base_text + f"\n\n{E_CHECK} Завершено.",
+                reply_markup=None,
+                parse_mode="HTML"
+            )
+    except Exception as e:
+        logging.exception("Не удалось отредактировать сообщение с чеком")
+
+    await callback.answer(f"Сделка #{deal_id} завершена ✅")
 
 
 @dp.callback_query(F.data.startswith("buyer_cancel_"))
@@ -1007,7 +1036,7 @@ async def buyer_cancel(callback: types.CallbackQuery, state: FSMContext):
     deal = get_deal(deal_id)
     if deal and deal['status'] in ('pending', 'accepted', 'paid'):
         update_deal_status(deal_id, 'cancelled')
-        base_text = callback.message.html_text or ""
+        base_text = callback.message.html_text or callback.message.text or ""
         try:
             await callback.message.edit_text(
                 base_text + f"\n\n{E_CROSS} Вы отменили сделку.",
@@ -1030,7 +1059,7 @@ async def wrong_bank_cancel(callback: types.CallbackQuery, state: FSMContext):
     if deal and deal['status'] in ('pending', 'accepted', 'paid'):
         update_deal_status(deal_id, 'cancelled')
 
-        base_text = callback.message.html_text or ""
+        base_text = callback.message.html_text or callback.message.text or ""
         cancel_msg = (
             base_text +
             f"\n\n{E_CROSS} <b>Вы отменили сделку из-за выбора неверного банка.</b>\n"
@@ -1061,7 +1090,7 @@ async def admin_wrong_bank_cancel(callback: types.CallbackQuery, state: FSMConte
 
     if deal and deal['status'] in ('pending', 'accepted', 'paid'):
         update_deal_status(deal_id, 'cancelled')
-        base_text = callback.message.html_text or ""
+        base_text = callback.message.html_text or callback.message.text or ""
         try:
             await callback.message.edit_text(
                 base_text + f"\n\n{E_CROSS} Вы отменили сделку (Покупатель ошибся банком).",
@@ -1093,7 +1122,7 @@ async def admin_cancel(callback: types.CallbackQuery, state: FSMContext):
     deal = get_deal(deal_id)
     if deal and deal['status'] in ('pending', 'accepted', 'paid'):
         update_deal_status(deal_id, 'cancelled')
-        base_text = callback.message.html_text or ""
+        base_text = callback.message.html_text or callback.message.text or ""
         try:
             await callback.message.edit_text(
                 base_text + f"\n\n{E_CROSS} Вы отменили сделку.",
@@ -1183,7 +1212,7 @@ async def delete_review(callback: types.CallbackQuery):
         return
     review_id = int(callback.data.split("_")[-1])
     cursor.execute("DELETE FROM reviews WHERE id = %s", (review_id,))
-    base_text = callback.message.html_text or ""
+    base_text = callback.message.html_text or callback.message.text or ""
     await callback.message.edit_text(base_text + "\n\n🗑 <b>Оценка удалена.</b>", parse_mode="HTML")
     await callback.answer()
 
@@ -1194,7 +1223,7 @@ async def ban_user(callback: types.CallbackQuery):
         return
     user_id = int(callback.data.split("_")[-1])
     cursor.execute("INSERT INTO banned_users (user_id) VALUES (%s) ON CONFLICT DO NOTHING", (user_id,))
-    base_text = callback.message.html_text or ""
+    base_text = callback.message.html_text or callback.message.text or ""
     await callback.message.edit_text(base_text + f"\n\n{E_BAN} <b>Пользователь забанен.</b>", parse_mode="HTML")
     try:
         await bot.send_message(user_id, f"{E_BAN} Вы были заблокированы администратором за нарушение правил.", parse_mode="HTML")
