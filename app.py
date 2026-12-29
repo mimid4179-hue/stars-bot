@@ -72,7 +72,7 @@ E_CAT_BUYER = '<tg-emoji emoji-id="5426982145350456085">🐱</tg-emoji>'
 E_CAT_ADMIN = '<tg-emoji emoji-id="5211202447233550636">🐱</tg-emoji>'
 # ===================================
 
-# Список подарков
+# Список подарков (bear50 убран)
 GIFTS = {
     "heart": {"name": "❤️ Сердце", "stars": 15},
     "bear": {"name": "🧸 Мишка", "stars": 15},
@@ -85,13 +85,6 @@ GIFTS = {
     "cup": {"name": "🏆 Кубок", "stars": 100},
     "ring": {"name": "💍 Кольцо", "stars": 100},
     "diamond": {"name": "💎 Бриллиант", "stars": 100},
-    # Мишка 50⭐ с премиум-эмодзи
-    "bear50": {
-        "name": "Мишка",
-        "stars": 50,
-        "emoji": "🧸",
-        "emoji_id": "5289831405658878873",
-    },
 }
 # ===============================
 
@@ -103,7 +96,9 @@ PREMIUM_PLANS = {
 }
 
 def gift_html_name(key: str) -> str:
-    g = GIFTS[key]
+    g = GIFTS.get(key)
+    if not g:
+        return "Подарок"
     if g.get("emoji_id") and g.get("emoji"):
         return f'<tg-emoji emoji-id="{g["emoji_id"]}">{g["emoji"]}</tg-emoji> {g["name"]}'
     return g["name"]
